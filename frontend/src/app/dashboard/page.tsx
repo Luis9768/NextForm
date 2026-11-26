@@ -26,6 +26,10 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CallAudioPlayer } from "@/components/audio/CallAudioPlayer";
+import {
+  DeleteEvaluationModal,
+  DeleteEvaluationTarget,
+} from "@/components/evaluations/DeleteEvaluationModal";
 import { EditEvaluationScoreModal } from "@/components/evaluations/EditEvaluationScoreModal";
 import { TablePagination } from "@/components/ui/TablePagination";
 import { useAuth } from "@/context/AuthContext";
@@ -81,6 +85,8 @@ export default function DashboardPage() {
   const [editingEvaluationId, setEditingEvaluationId] = useState<string | null>(
     null
   );
+  const [deletingTarget, setDeletingTarget] =
+    useState<DeleteEvaluationTarget | null>(null);
   const [activeTab, setActiveTab] = useState<"evaluations" | "ranking">(
     "evaluations"
   );
@@ -1196,7 +1202,7 @@ export default function DashboardPage() {
 
               {activeTab === "evaluations" ? (
                 <div className="rounded-xl border border-zinc-800/90 bg-[#0b0b0d] divide-y divide-zinc-800/60 overflow-hidden">
-                  <div className="hidden lg:grid lg:grid-cols-[176px_minmax(0,1.45fr)_minmax(0,1.25fr)_96px_138px_56px_248px] lg:items-center lg:gap-3 px-5 py-2.5 bg-[#09090b] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                  <div className="hidden lg:grid lg:grid-cols-[176px_minmax(0,1.4fr)_minmax(0,1.2fr)_92px_132px_54px_288px] lg:items-center lg:gap-3 px-5 py-2.5 bg-[#09090b] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                     <span>Código / ID</span>
                     <span>Operador & Setor</span>
                     <span>Matriz & Data</span>
@@ -1222,7 +1228,7 @@ export default function DashboardPage() {
                     return (
                       <div
                         key={ev.id}
-                        className="p-4 sm:px-5 sm:py-3 hover:bg-zinc-900/40 transition-colors flex flex-col lg:grid lg:grid-cols-[176px_minmax(0,1.45fr)_minmax(0,1.25fr)_96px_138px_56px_248px] lg:items-center gap-3"
+                        className="p-4 sm:px-5 sm:py-3 hover:bg-zinc-900/40 transition-colors flex flex-col lg:grid lg:grid-cols-[176px_minmax(0,1.4fr)_minmax(0,1.2fr)_92px_132px_54px_288px] lg:items-center gap-3"
                       >
                         {/* Coluna 1: Código / ID */}
                         <div className="min-w-0">
@@ -1302,15 +1308,48 @@ export default function DashboardPage() {
                             <span>Ouvir</span>
                           </button>
                           {isGestor && (
-                            <button
-                              type="button"
-                              onClick={() => setEditingEvaluationId(ev.id)}
-                              title="Editar nota da avaliação"
-                              className="h-8 px-2.5 rounded-md border border-zinc-800 bg-[#141418] hover:bg-zinc-800 text-xs font-medium text-zinc-200 transition-colors inline-flex items-center gap-1.5"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                              <span>Editar</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setEditingEvaluationId(ev.id)}
+                                title="Editar nota da avaliação"
+                                className="h-8 px-2.5 rounded-md border border-zinc-800 bg-[#141418] hover:bg-zinc-800 text-xs font-medium text-zinc-200 transition-colors inline-flex items-center gap-1.5"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Editar</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeletingTarget({
+                                    kind: "evaluation",
+                                    id: ev.id,
+                                    code: ev.callRecord.externalCallId,
+                                    analystName: ev.analyst.name,
+                                    sector: sectorLabel,
+                                  })
+                                }
+                                title="Excluir avaliação"
+                                aria-label="Excluir avaliação"
+                                className="h-8 w-8 rounded-md border border-zinc-800 bg-[#141418] hover:border-red-900/70 hover:bg-red-950/30 text-zinc-400 hover:text-red-300 transition-colors inline-flex items-center justify-center shrink-0"
+                              >
+                                <svg
+                                  width="13"
+                                  height="13"
+                                  viewBox="0 0 16 16"
+                                  fill="none"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </button>
+                            </>
                           )}
                           <Link
                             href={`/evaluations/${ev.id}`}
@@ -1558,6 +1597,10 @@ export default function DashboardPage() {
         <EditEvaluationScoreModal
           evaluationId={editingEvaluationId}
           onClose={() => setEditingEvaluationId(null)}
+        />
+        <DeleteEvaluationModal
+          target={deletingTarget}
+          onClose={() => setDeletingTarget(null)}
         />
       </div>
     </AppShell>

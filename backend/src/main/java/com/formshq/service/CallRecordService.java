@@ -4,15 +4,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.formshq.config.CacheConfig;
 import com.formshq.domain.entity.CallRecord;
 import com.formshq.domain.entity.Customer;
+import com.formshq.domain.entity.Evaluation;
 import com.formshq.domain.entity.User;
 import com.formshq.domain.enums.CallStatus;
 import com.formshq.domain.enums.Role;
 import com.formshq.dto.call.CallRecordResponse;
 import com.formshq.dto.call.N8nCallWebhookRequest;
+import com.formshq.exception.BusinessRuleException;
 import com.formshq.exception.DuplicateResourceException;
 import com.formshq.exception.ResourceNotFoundException;
 import com.formshq.repository.CallRecordRepository;
 import com.formshq.repository.CustomerRepository;
+import com.formshq.repository.EvaluationRepository;
 import com.formshq.repository.UserRepository;
 import com.formshq.security.SectorScopePolicy;
 import com.formshq.security.UserPrincipal;
@@ -49,6 +52,7 @@ public class CallRecordService {
 
     private final CallRecordRepository callRecordRepository;
     private final CustomerRepository customerRepository;
+    private final EvaluationRepository evaluationRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final SectorScopePolicy sectorScopePolicy;
@@ -753,6 +757,50 @@ public class CallRecordService {
                 callRecordRepository.save(call);
             }
         });
+    }
+
+    @Transactional
+    @CacheEvict(
+            value = {CacheConfig.CACHE_DASHBOARD, CacheConfig.CACHE_EVALUATIONS, CacheConfig.CACHE_CALLS},
+            allEntries = true
+    )
+    public void deleteCallRecord(UUID id, String reason, UserPrincipal currentUser) {
+        if (!currentUser.isGestor()) {
+            throw new AccessDeniedException("Apenas Gestores e Administradores podem excluir ligações e avaliações pendentes.");
+        }
+        String cleanReason = reason != null ? reason.trim() : "";
+        if (cleanReason.length() < 3) {
+            throw new BusinessRuleException("Informe o motivo da exclusão (mínimo 3 caracteres).");
+        }
+
+        CallRecord callRecord = callRecordRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Ligação não encontrada com ID: " + id));
+
+        String analystDept = callRecord.getAnalyst() != null ? callRecord.getAnalyst().getDepartment() : null;
+        sectorScopePolicy.assertCallerCanAccessSector(currentUser, analystDept);
+
+        String callCode = callRecord.getExternalCallId();
+        String analystEmail = callRecord.getAnalyst() != null ? callRecord.getAnalyst().getEmail() : "-";
+
+        directusEvaluationSyncService.registerDeletedCallCode(callCode);
+
+        Evaluation linkedEvaluation = callRecord.getEvaluation();
+        if (linkedEvaluation != null) {
+            callRecord.setEvaluation(null);
+            callRecordRepository.saveAndFlush(callRecord);
+            evaluationRepository.delete(linkedEvaluation);
+            evaluationRepository.flush();
+        }
+
+        callRecordRepository.delete(callRecord);
+        callRecordRepository.flush();
+
+        log.info("Ligação/Avaliação pendente excluída por {}: callId={}, callCode={}, analyst={}, motivo='{}'",
+                currentUser.getEmail(),
+                id,
+                callCode,
+                analystEmail,
+                cleanReason);
     }
 
     private Customer provisionCustomerFromWebhook(String phone) {

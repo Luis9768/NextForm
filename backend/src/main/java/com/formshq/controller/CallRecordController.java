@@ -100,4 +100,20 @@ public class CallRecordController {
         callRecordService.updateCallDurationByExternalId(externalCallId, durationSeconds);
         return ResponseEntity.noContent().build();
     }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ROLE_GESTOR')")
+    @Operation(summary = "Exclui uma ligação/avaliação pendente mediante confirmação e motivo obrigatório (exclusivo Gestor/Admin)")
+    public ResponseEntity<Void> deleteCallRecord(
+            @PathVariable UUID id,
+            @RequestParam(value = "reason", required = false) String reasonParam,
+            @RequestBody(required = false) java.util.Map<String, String> body,
+            @AuthenticationPrincipal UserPrincipal currentUser
+    ) {
+        String resolvedReason = (reasonParam != null && !reasonParam.isBlank())
+                ? reasonParam
+                : (body != null ? body.getOrDefault("reason", body.getOrDefault("motivo", "")) : "");
+        callRecordService.deleteCallRecord(id, resolvedReason, currentUser);
+        return ResponseEntity.noContent().build();
+    }
 }

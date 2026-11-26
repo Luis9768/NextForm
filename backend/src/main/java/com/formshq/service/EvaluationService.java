@@ -46,6 +46,7 @@ public class EvaluationService {
     private final EvaluationFormTemplateRepository formTemplateRepository;
     private final UserRepository userRepository;
     private final SectorScopePolicy sectorScopePolicy;
+    private final DirectusEvaluationSyncService directusEvaluationSyncService;
 
     @Transactional
     @CacheEvict(
@@ -483,5 +484,52 @@ public class EvaluationService {
                 status);
 
         return EvaluationResponse.fromEntity(saved);
+    }
+
+    @Transactional
+    @CacheEvict(
+            value = {CacheConfig.CACHE_DASHBOARD, CacheConfig.CACHE_EVALUATIONS, CacheConfig.CACHE_CALLS},
+            allEntries = true
+    )
+    public void deleteEvaluation(UUID id, String reason, UserPrincipal currentUser) {
+        if (!currentUser.isGestor()) {
+            throw new AccessDeniedException("Apenas Gestores e Administradores podem excluir avaliações.");
+        }
+        String cleanReason = reason != null ? reason.trim() : "";
+        if (cleanReason.length() < 3) {
+            throw new BusinessRuleException("Informe o motivo da exclusão da avaliação (mínimo 3 caracteres).");
+        }
+
+        Evaluation evaluation = evaluationRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Avaliação não encontrada com ID: " + id));
+
+        String evalSector = sectorScopePolicy.resolveEvaluationSector(evaluation);
+        String analystDept = evaluation.getAnalyst() != null ? evaluation.getAnalyst().getDepartment() : null;
+        sectorScopePolicy.assertCallerCanAccessSector(currentUser, evalSector, analystDept);
+
+        CallRecord callRecord = evaluation.getCallRecord();
+        String callCode = callRecord != null ? callRecord.getExternalCallId() : "-";
+        String analystEmail = evaluation.getAnalyst() != null ? evaluation.getAnalyst().getEmail() : "-";
+
+        if (callRecord != null) {
+            directusEvaluationSyncService.registerDeletedCallCode(callRecord.getExternalCallId());
+            callRecord.setEvaluation(null);
+            callRecordRepository.saveAndFlush(callRecord);
+        }
+
+        evaluationRepository.delete(evaluation);
+        evaluationRepository.flush();
+
+        if (callRecord != null) {
+            callRecordRepository.delete(callRecord);
+            callRecordRepository.flush();
+        }
+
+        log.info("Avaliação excluída por {}: evalId={}, callCode={}, analyst={}, motivo='{}'",
+                currentUser.getEmail(),
+                id,
+                callCode,
+                analystEmail,
+                cleanReason);
     }
 }

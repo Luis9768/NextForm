@@ -89,4 +89,20 @@ public class EvaluationController {
     ) {
         return ResponseEntity.ok(evaluationService.updateEvaluation(id, request, currentUser));
     }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ROLE_GESTOR')")
+    @Operation(summary = "Exclui uma avaliação e sua ligação vinculada mediante confirmação e motivo obrigatório (exclusivo Gestor/Admin)")
+    public ResponseEntity<Void> deleteEvaluation(
+            @PathVariable UUID id,
+            @RequestParam(value = "reason", required = false) String reasonParam,
+            @RequestBody(required = false) java.util.Map<String, String> body,
+            @AuthenticationPrincipal UserPrincipal currentUser
+    ) {
+        String resolvedReason = (reasonParam != null && !reasonParam.isBlank())
+                ? reasonParam
+                : (body != null ? body.getOrDefault("reason", body.getOrDefault("motivo", "")) : "");
+        evaluationService.deleteEvaluation(id, resolvedReason, currentUser);
+        return ResponseEntity.noContent().build();
+    }
 }

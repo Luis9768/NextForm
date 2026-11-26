@@ -409,6 +409,12 @@ export const callsApi = {
       { params: { durationSeconds } }
     );
   },
+  delete: async (id: string, reason: string): Promise<void> => {
+    await api.delete(`/calls/${id}`, {
+      params: { reason },
+      data: { reason },
+    });
+  },
 };
 
 export const formsApi = {
@@ -507,6 +513,12 @@ export const evaluationsApi = {
   ): Promise<Evaluation> => {
     const { data } = await api.put<Evaluation>(`/evaluations/${id}`, payload);
     return data;
+  },
+  delete: async (id: string, reason: string): Promise<void> => {
+    await api.delete(`/evaluations/${id}`, {
+      params: { reason },
+      data: { reason },
+    });
   },
 };
 

@@ -48,6 +48,10 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CallAudioPlayer } from "@/components/audio/CallAudioPlayer";
+import {
+  DeleteEvaluationModal,
+  DeleteEvaluationTarget,
+} from "@/components/evaluations/DeleteEvaluationModal";
 import { useAuth } from "@/context/AuthContext";
 import {
   API_BASE_URL,
@@ -387,6 +391,8 @@ function AnalystEvaluationFlowInner() {
   );
   const [flowError, setFlowError] = useState<string | null>(null);
   const [isSwitchingForm, setIsSwitchingForm] = useState(false);
+  const [deletingPendingTarget, setDeletingPendingTarget] =
+    useState<DeleteEvaluationTarget | null>(null);
   const initializedAnalystFormRef = useRef(false);
   const initializedPendingCallRef = useRef<string | null>(null);
 
@@ -3296,6 +3302,38 @@ function AnalystEvaluationFlowInner() {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          onClick={() =>
+                            setDeletingPendingTarget({
+                              kind: "call",
+                              id: selectedCall.id,
+                              code: selectedCall.externalCallId,
+                              analystName: analyst?.name,
+                              sector: effectiveEvaluationSector,
+                              isPendingCall: true,
+                            })
+                          }
+                          title="Excluir esta avaliação pendente"
+                          className="h-8 px-2.5 rounded-md border border-zinc-800 bg-zinc-900/60 hover:border-red-900/70 hover:bg-red-950/30 text-xs text-zinc-400 hover:text-red-300 inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                          <span>Excluir</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setStep(1)}
                           className="h-8 px-3 rounded-md border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800 text-xs text-zinc-300 transition-colors"
                         >
@@ -3562,6 +3600,16 @@ function AnalystEvaluationFlowInner() {
             )}
           </AnimatePresence>
         )}
+        <DeleteEvaluationModal
+          target={deletingPendingTarget}
+          onClose={() => setDeletingPendingTarget(null)}
+          onDeleted={() => {
+            initializedPendingCallRef.current = null;
+            setSelectedCall(null);
+            setStep(1);
+            router.replace(`/analysts/${analystId}`);
+          }}
+        />
       </div>
     </AppShell>
   );

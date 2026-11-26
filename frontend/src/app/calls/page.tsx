@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CallAudioPlayer } from "@/components/audio/CallAudioPlayer";
+import {
+  DeleteEvaluationModal,
+  DeleteEvaluationTarget,
+} from "@/components/evaluations/DeleteEvaluationModal";
 import { EditEvaluationScoreModal } from "@/components/evaluations/EditEvaluationScoreModal";
 import { TablePagination } from "@/components/ui/TablePagination";
 import { useAuth } from "@/context/AuthContext";
@@ -34,6 +38,8 @@ export default function CallsListPage() {
   const [editingEvaluationId, setEditingEvaluationId] = useState<string | null>(
     null
   );
+  const [deletingTarget, setDeletingTarget] =
+    useState<DeleteEvaluationTarget | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
 
@@ -176,7 +182,7 @@ export default function CallsListPage() {
         {/* Tabela de Gravações Padronizada em Grid (Alinhamento Vertical Estrito) */}
         <div className="rounded-xl border border-zinc-800/80 bg-[#0e0e11] divide-y divide-zinc-800/60 overflow-hidden">
           {/* Cabeçalho de Colunas (Desktop) */}
-          <div className="hidden lg:grid lg:grid-cols-[176px_minmax(0,1.5fr)_minmax(0,1.25fr)_84px_138px_56px_248px] lg:items-center lg:gap-3 px-5 py-2.5 bg-[#09090b] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+          <div className="hidden lg:grid lg:grid-cols-[176px_minmax(0,1.45fr)_minmax(0,1.2fr)_80px_132px_54px_288px] lg:items-center lg:gap-3 px-5 py-2.5 bg-[#09090b] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
             <span>Código / ID</span>
             <span>Operador & Setor</span>
             <span>Telefone & Data</span>
@@ -212,7 +218,7 @@ export default function CallsListPage() {
 
               return (
                 <div key={call.id} className="divide-y divide-zinc-800/50">
-                  <div className="p-4 sm:px-5 sm:py-3 hover:bg-zinc-900/35 transition-colors flex flex-col lg:grid lg:grid-cols-[176px_minmax(0,1.5fr)_minmax(0,1.25fr)_84px_138px_56px_248px] lg:items-center gap-3">
+                  <div className="p-4 sm:px-5 sm:py-3 hover:bg-zinc-900/35 transition-colors flex flex-col lg:grid lg:grid-cols-[176px_minmax(0,1.45fr)_minmax(0,1.2fr)_80px_132px_54px_288px] lg:items-center gap-3">
                     {/* Coluna 1: Código / ID com Largura Fixa */}
                     <div className="min-w-0">
                       <span
@@ -308,17 +314,50 @@ export default function CallsListPage() {
                       {isEvaluated && call.evaluationId ? (
                         <>
                           {isGestor && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditingEvaluationId(call.evaluationId!)
-                              }
-                              title="Editar nota da avaliação"
-                              className="h-8 px-2.5 rounded-md border border-zinc-800 bg-[#141418] hover:bg-zinc-800 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                              <span>Editar</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingEvaluationId(call.evaluationId!)
+                                }
+                                title="Editar nota da avaliação"
+                                className="h-8 px-2.5 rounded-md border border-zinc-800 bg-[#141418] hover:bg-zinc-800 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Editar</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeletingTarget({
+                                    kind: "evaluation",
+                                    id: call.evaluationId!,
+                                    code: call.externalCallId,
+                                    analystName: call.analyst.name,
+                                    sector: sectorLabel,
+                                  })
+                                }
+                                title="Excluir avaliação"
+                                aria-label="Excluir avaliação"
+                                className="h-8 w-8 rounded-md border border-zinc-800 bg-[#141418] hover:border-red-900/70 hover:bg-red-950/30 text-zinc-400 hover:text-red-300 inline-flex items-center justify-center transition-colors shrink-0"
+                              >
+                                <svg
+                                  width="13"
+                                  height="13"
+                                  viewBox="0 0 16 16"
+                                  fill="none"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </button>
+                            </>
                           )}
                           <Link
                             href={`/evaluations/${call.evaluationId}`}
@@ -329,13 +368,47 @@ export default function CallsListPage() {
                           </Link>
                         </>
                       ) : isGestor ? (
-                        <Link
-                          href={`/analysts/${call.analyst.id}?callId=${call.id}`}
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors"
-                        >
-                          <Headphones className="h-3.5 w-3.5" />
-                          <span>Avaliar</span>
-                        </Link>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeletingTarget({
+                                kind: "call",
+                                id: call.id,
+                                code: call.externalCallId,
+                                analystName: call.analyst.name,
+                                sector: sectorLabel,
+                                isPendingCall: true,
+                              })
+                            }
+                            title="Excluir avaliação pendente"
+                            aria-label="Excluir avaliação pendente"
+                            className="h-8 w-8 rounded-md border border-zinc-800 bg-[#141418] hover:border-red-900/70 hover:bg-red-950/30 text-zinc-400 hover:text-red-300 inline-flex items-center justify-center transition-colors shrink-0"
+                          >
+                            <svg
+                              width="13"
+                              height="13"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </button>
+                          <Link
+                            href={`/analysts/${call.analyst.id}?callId=${call.id}`}
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors"
+                          >
+                            <Headphones className="h-3.5 w-3.5" />
+                            <span>Avaliar</span>
+                          </Link>
+                        </>
                       ) : null}
                     </div>
                   </div>
@@ -371,6 +444,10 @@ export default function CallsListPage() {
       <EditEvaluationScoreModal
         evaluationId={editingEvaluationId}
         onClose={() => setEditingEvaluationId(null)}
+      />
+      <DeleteEvaluationModal
+        target={deletingTarget}
+        onClose={() => setDeletingTarget(null)}
       />
     </AppShell>
   );

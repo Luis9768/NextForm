@@ -18,6 +18,10 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CallAudioPlayer } from "@/components/audio/CallAudioPlayer";
+import {
+  DeleteEvaluationModal,
+  DeleteEvaluationTarget,
+} from "@/components/evaluations/DeleteEvaluationModal";
 import { DirectusDataModelView } from "@/components/studio/DirectusDataModelView";
 import { DirectusFlowsCanvasView } from "@/components/studio/DirectusFlowsCanvasView";
 import {
@@ -137,6 +141,8 @@ export function DirectusStudioWorkspace({
     raw: unknown;
     callRecord?: CallRecord;
   } | null>(null);
+  const [deletingTarget, setDeletingTarget] =
+    useState<DeleteEvaluationTarget | null>(null);
 
   useEffect(() => {
     if (sectionParam === "user-roles") {
@@ -658,6 +664,58 @@ export function DirectusStudioWorkspace({
                                   <Eye className="h-3.5 w-3.5 text-zinc-400" />
                                   <span>Detalhes</span>
                                 </button>
+                                {isGestor && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeletingTarget(
+                                        call.evaluationId
+                                          ? {
+                                              kind: "evaluation",
+                                              id: call.evaluationId,
+                                              code: call.externalCallId,
+                                              analystName: call.analyst.name,
+                                              sector:
+                                                call.analyst.department ||
+                                                "Geral",
+                                            }
+                                          : {
+                                              kind: "call",
+                                              id: call.id,
+                                              code: call.externalCallId,
+                                              analystName: call.analyst.name,
+                                              sector:
+                                                call.analyst.department ||
+                                                "Geral",
+                                              isPendingCall: true,
+                                            }
+                                      )
+                                    }
+                                    title={
+                                      call.status === "PENDENTE"
+                                        ? "Excluir avaliação pendente"
+                                        : "Excluir avaliação"
+                                    }
+                                    aria-label="Excluir registro"
+                                    className="h-8 w-8 rounded-md border border-zinc-800 bg-[#141418] hover:border-red-900/70 hover:bg-red-950/30 text-zinc-400 hover:text-red-300 inline-flex items-center justify-center transition-colors shrink-0"
+                                  >
+                                    <svg
+                                      width="13"
+                                      height="13"
+                                      viewBox="0 0 16 16"
+                                      fill="none"
+                                      aria-hidden="true"
+                                    >
+                                      <path
+                                        d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                                        stroke="currentColor"
+                                        strokeWidth="1.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    </svg>
+                                  </button>
+                                )}
                                 {call.status === "PENDENTE" && (
                                   <Link
                                     href={`/analysts/${call.analyst.id}?callId=${call.id}`}
@@ -718,6 +776,42 @@ export function DirectusStudioWorkspace({
                                 <Eye className="h-3.5 w-3.5 text-zinc-400" />
                                 <span>Detalhes</span>
                               </button>
+                              {isGestor && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeletingTarget({
+                                      kind: "evaluation",
+                                      id: ev.id,
+                                      code: ev.callRecord.externalCallId,
+                                      analystName: ev.analyst.name,
+                                      sector:
+                                        ev.analystSectorSnapshot ||
+                                        ev.analyst.department ||
+                                        "Geral",
+                                    })
+                                  }
+                                  title="Excluir avaliação"
+                                  aria-label="Excluir avaliação"
+                                  className="h-8 w-8 rounded-md border border-zinc-800 bg-[#141418] hover:border-red-900/70 hover:bg-red-950/30 text-zinc-400 hover:text-red-300 inline-flex items-center justify-center transition-colors shrink-0"
+                                >
+                                  <svg
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 16 16"
+                                    fill="none"
+                                    aria-hidden="true"
+                                  >
+                                    <path
+                                      d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                                      stroke="currentColor"
+                                      strokeWidth="1.5"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+                                  </svg>
+                                </button>
+                              )}
                               <Link
                                 href={`/evaluations/${ev.id}`}
                                 className="h-8 px-3 rounded-md bg-zinc-100 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5"
@@ -830,9 +924,64 @@ export function DirectusStudioWorkspace({
                               <span className="font-semibold text-zinc-100">
                                 #{call.externalCallId}
                               </span>
-                              <span className="text-zinc-400">
-                                {formatDuration(call.durationSeconds)}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-zinc-400">
+                                  {formatDuration(call.durationSeconds)}
+                                </span>
+                                {isGestor && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setDeletingTarget(
+                                        call.evaluationId
+                                          ? {
+                                              kind: "evaluation",
+                                              id: call.evaluationId,
+                                              code: call.externalCallId,
+                                              analystName: call.analyst.name,
+                                              sector:
+                                                call.analyst.department ||
+                                                "Geral",
+                                            }
+                                          : {
+                                              kind: "call",
+                                              id: call.id,
+                                              code: call.externalCallId,
+                                              analystName: call.analyst.name,
+                                              sector:
+                                                call.analyst.department ||
+                                                "Geral",
+                                              isPendingCall: true,
+                                            }
+                                      );
+                                    }}
+                                    title={
+                                      call.status === "PENDENTE"
+                                        ? "Excluir avaliação pendente"
+                                        : "Excluir avaliação"
+                                    }
+                                    aria-label="Excluir registro"
+                                    className="h-6 w-6 rounded border border-zinc-800 bg-[#0b0b0d] hover:border-red-900/70 hover:bg-red-950/30 text-zinc-500 hover:text-red-300 inline-flex items-center justify-center transition-colors"
+                                  >
+                                    <svg
+                                      width="11"
+                                      height="11"
+                                      viewBox="0 0 16 16"
+                                      fill="none"
+                                      aria-hidden="true"
+                                    >
+                                      <path
+                                        d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                                        stroke="currentColor"
+                                        strokeWidth="1.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    </svg>
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-xs font-medium text-zinc-300 truncate">
@@ -972,7 +1121,58 @@ export function DirectusStudioWorkspace({
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-zinc-800 flex items-center justify-end gap-2.5">
+                  <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-2.5">
+                    {isGestor ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cr = drawerItem.callRecord!;
+                          setDeletingTarget(
+                            cr.evaluationId
+                              ? {
+                                  kind: "evaluation",
+                                  id: cr.evaluationId,
+                                  code: cr.externalCallId,
+                                  analystName: cr.analyst.name,
+                                  sector: cr.analyst.department || "Geral",
+                                }
+                              : {
+                                  kind: "call",
+                                  id: cr.id,
+                                  code: cr.externalCallId,
+                                  analystName: cr.analyst.name,
+                                  sector: cr.analyst.department || "Geral",
+                                  isPendingCall: true,
+                                }
+                          );
+                        }}
+                        className="h-9 px-3.5 rounded-lg border border-zinc-800 bg-[#121215] hover:border-red-900/70 hover:bg-red-950/30 text-xs font-medium text-zinc-300 hover:text-red-300 inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M2.5 4H13.5M5.5 4V2.75C5.5 2.33579 5.83579 2 6.25 2H9.75C10.1642 2 10.5 2.33579 10.5 2.75V4M6.5 7.25V11.25M9.5 7.25V11.25M3.75 4L4.35 12.8C4.38 13.47 4.93 14 5.6 14H10.4C11.07 14 11.62 13.47 11.65 12.8L12.25 4"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        <span>
+                          {drawerItem.callRecord.evaluationId
+                            ? "Excluir Avaliação"
+                            : "Excluir Pendente"}
+                        </span>
+                      </button>
+                    ) : (
+                      <div />
+                    )}
+
                     {drawerItem.callRecord.evaluationId ? (
                       <Link
                         href={`/evaluations/${drawerItem.callRecord.evaluationId}`}
@@ -1014,6 +1214,11 @@ export function DirectusStudioWorkspace({
           </motion.div>
         )}
       </AnimatePresence>
+      <DeleteEvaluationModal
+        target={deletingTarget}
+        onClose={() => setDeletingTarget(null)}
+        onDeleted={() => setDrawerItem(null)}
+      />
     </div>
   );
 }

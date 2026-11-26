@@ -123,39 +123,79 @@ public class DirectusEvaluationSyncService {
         }
     }
 
-    private static final Set<String> PURGED_TEST_CALL_CODES = Set.of(
-            "call_838747",
-            "call_873023",
-            "call_937761",
-            "call_647720",
-            "call_814457",
-            "call_499063",
-            "call_264377",
-            "call_607413",
-            "call_445301",
-            "call_738049",
-            "call_304369",
-            "call_772014",
-            "call_798123",
-            "call_695083",
-            "call_881168",
-            "call_645294",
-            "call_192991",
-            "call_668495",
-            "call_424613",
-            "call_355980",
-            "call_891890",
-            "call_343595",
-            "call_454725",
-            "call_616302",
-            "call_840221",
-            "call_334024",
-            "call_472305",
-            "call_684570",
-            "call_252315",
-            "call_990192",
-            "call_190708"
-    );
+    private static final Set<String> PURGED_TEST_CALL_CODES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static {
+        PURGED_TEST_CALL_CODES.addAll(Set.of(
+                "call_838747",
+                "call_873023",
+                "call_937761",
+                "call_647720",
+                "call_814457",
+                "call_499063",
+                "call_264377",
+                "call_607413",
+                "call_445301",
+                "call_738049",
+                "call_304369",
+                "call_772014",
+                "call_798123",
+                "call_695083",
+                "call_881168",
+                "call_645294",
+                "call_192991",
+                "call_668495",
+                "call_424613",
+                "call_355980",
+                "call_891890",
+                "call_343595",
+                "call_454725",
+                "call_616302",
+                "call_840221",
+                "call_334024",
+                "call_472305",
+                "call_684570",
+                "call_252315",
+                "call_990192",
+                "call_190708"
+        ));
+        try {
+            java.nio.file.Path purgedFile = java.nio.file.Paths.get("./data/purged_calls.txt").toAbsolutePath().normalize();
+            if (java.nio.file.Files.exists(purgedFile)) {
+                for (String line : java.nio.file.Files.readAllLines(purgedFile)) {
+                    String clean = line != null ? line.trim().replace("#", "").toLowerCase() : "";
+                    if (!clean.isEmpty()) {
+                        PURGED_TEST_CALL_CODES.add(clean);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void registerDeletedCallCode(String externalCallId) {
+        if (externalCallId == null || externalCallId.isBlank()) {
+            return;
+        }
+        String clean = externalCallId.trim().replace("#", "").toLowerCase();
+        if (clean.isEmpty()) {
+            return;
+        }
+        PURGED_TEST_CALL_CODES.add(clean);
+        try {
+            java.nio.file.Path dataDir = java.nio.file.Paths.get("./data").toAbsolutePath().normalize();
+            java.nio.file.Files.createDirectories(dataDir);
+            java.nio.file.Path purgedFile = dataDir.resolve("purged_calls.txt");
+            java.nio.file.Files.writeString(
+                    purgedFile,
+                    clean + System.lineSeparator(),
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND
+            );
+        } catch (Exception e) {
+            log.debug("Aviso ao persistir código de ligação excluída {}: {}", clean, e.getMessage());
+        }
+    }
 
     private boolean isJunkOrSyntheticAnalyst(User u) {
         if (u == null) return false;
