@@ -244,11 +244,34 @@ export function FormsManagementWorkspace({
     setMode("editor");
   }, []);
 
+  const actionParam = searchParams.get("action");
+
   useEffect(() => {
-    if (defaultCreateNew || searchParams.get("action") === "new") {
+    if (defaultCreateNew || actionParam === "new") {
       startBlankForm();
+    } else {
+      setMode("list");
+      setEditingTemplateId(null);
+      setFormError(null);
     }
-  }, [defaultCreateNew, searchParams, startBlankForm]);
+  }, [defaultCreateNew, actionParam, startBlankForm]);
+
+  useEffect(() => {
+    const handleFormsReset = () => {
+      setMode("list");
+      setEditingTemplateId(null);
+      setFormError(null);
+    };
+    const handleFormsNew = () => {
+      startBlankForm();
+    };
+    window.addEventListener("nexform:forms-reset", handleFormsReset);
+    window.addEventListener("nexform:forms-new", handleFormsNew);
+    return () => {
+      window.removeEventListener("nexform:forms-reset", handleFormsReset);
+      window.removeEventListener("nexform:forms-new", handleFormsNew);
+    };
+  }, [startBlankForm]);
 
   const addQuestion = (isFatal: boolean) => {
     setFormError(null);
@@ -363,7 +386,10 @@ export function FormsManagementWorkspace({
 
             <button
               type="button"
-              onClick={startBlankForm}
+              onClick={() => {
+                startBlankForm();
+                router.replace("/forms?action=new");
+              }}
               className="h-9 px-4 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-zinc-200 text-xs font-semibold inline-flex items-center gap-2 self-start sm:self-auto"
             >
               <Plus className="h-3.5 w-3.5" />

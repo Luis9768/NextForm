@@ -106,6 +106,23 @@ public class DirectusEvaluationSyncService {
         this.bootstrapAdminEmail = bootstrapAdminEmail;
     }
 
+    public boolean isDirectusServerOnline() {
+        if (configuredDirectusBaseUrl == null || configuredDirectusBaseUrl.isBlank()) {
+            return false;
+        }
+        try {
+            String cleanBase = configuredDirectusBaseUrl.trim().replaceAll("/+$", "");
+            var response = RestClient.create()
+                    .get()
+                    .uri(cleanBase + "/server/ping")
+                    .retrieve()
+                    .toEntity(String.class);
+            return response.getStatusCode().is2xxSuccessful();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static final Set<String> PURGED_TEST_CALL_CODES = Set.of(
             "call_838747",
             "call_873023",

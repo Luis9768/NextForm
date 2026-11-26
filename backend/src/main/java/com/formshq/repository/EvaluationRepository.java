@@ -85,4 +85,27 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, UUID> {
     Optional<Evaluation> findByCallRecordId(UUID callRecordId);
 
     boolean existsByCallRecordId(UUID callRecordId);
+
+    @Query("""
+            SELECT COALESCE(s.categorySnapshot, 'Geral'),
+                   MIN(s.labelSnapshot),
+                   COUNT(s),
+                   SUM(CASE WHEN s.checked = true THEN 1L ELSE 0L END)
+            FROM EvaluationItemSnapshot s
+            WHERE s.fatalErrorSnapshot = false
+            GROUP BY COALESCE(s.categorySnapshot, 'Geral')
+            """)
+    List<Object[]> aggregateAllCriteriaPerformance();
+
+    @Query("""
+            SELECT COALESCE(s.categorySnapshot, 'Geral'),
+                   MIN(s.labelSnapshot),
+                   COUNT(s),
+                   SUM(CASE WHEN s.checked = true THEN 1L ELSE 0L END)
+            FROM EvaluationItemSnapshot s
+            WHERE s.fatalErrorSnapshot = false
+              AND s.evaluation.id IN :evaluationIds
+            GROUP BY COALESCE(s.categorySnapshot, 'Geral')
+            """)
+    List<Object[]> aggregateCriteriaPerformanceByEvaluationIds(@Param("evaluationIds") java.util.Collection<UUID> evaluationIds);
 }

@@ -199,12 +199,18 @@ public class DashboardService {
                 .findFirst()
                 .orElse(ranking.isEmpty() ? null : ranking.get(0));
 
+        boolean isUnfilteredGlobalScope = currentUser.isAdmin()
+                && (sectorFilter == null || sectorFilter.isBlank())
+                && analystIdFilter == null
+                && startDate == null
+                && endDate == null;
+
         List<ScoreTimelinePointDto> scoreTimeline = buildTimeline(evaluations);
-        List<CriteriaPerformanceDto> criteriaComparison = buildCriteriaComparison(evaluations);
+        List<CriteriaPerformanceDto> criteriaComparison = buildCriteriaComparisonFast(evaluations, isUnfilteredGlobalScope);
 
         List<EvaluationResponse> recentEvaluations = evaluations.stream()
                 .limit(100)
-                .map(EvaluationResponse::fromEntityDashboardSummary)
+                .map(EvaluationResponse::fromEntityListSummary)
                 .toList();
 
         return new DashboardSummaryResponse(
@@ -253,28 +259,41 @@ public class DashboardService {
         return result;
     }
 
-    private List<CriteriaPerformanceDto> buildCriteriaComparison(List<Evaluation> evaluations) {
-        Map<String, List<EvaluationItemSnapshot>> byCategory = new LinkedHashMap<>();
-        for (Evaluation ev : evaluations) {
-            if (ev.getItemSnapshots() == null) continue;
-            for (EvaluationItemSnapshot item : ev.getItemSnapshots()) {
-                if (item.isFatalErrorSnapshot()) continue;
-                String key = item.getCategorySnapshot() != null ? item.getCategorySnapshot() : "Geral";
-                byCategory.computeIfAbsent(key, k -> new ArrayList<>()).add(item);
+    private List<CriteriaPerformanceDto> buildCriteriaComparisonFast(
+            List<Evaluation> evaluations,
+            boolean isUnfilteredGlobalScope
+    ) {
+        if (evaluations.isEmpty()) {
+            return List.of();
+        }
+
+        List<Object[]> rows;
+        if (isUnfilteredGlobalScope) {
+            rows = evaluationRepository.aggregateAllCriteriaPerformance();
+        } else {
+            List<UUID> targetIds = evaluations.stream()
+                    .limit(200)
+                    .map(Evaluation::getId)
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (targetIds.isEmpty()) {
+                return List.of();
             }
+            rows = evaluationRepository.aggregateCriteriaPerformanceByEvaluationIds(targetIds);
         }
 
         List<CriteriaPerformanceDto> list = new ArrayList<>();
-        for (Map.Entry<String, List<EvaluationItemSnapshot>> entry : byCategory.entrySet()) {
-            List<EvaluationItemSnapshot> items = entry.getValue();
-            long total = items.size();
-            if (total == 0) continue;
-            long compliant = items.stream().filter(EvaluationItemSnapshot::isChecked).count();
+        for (Object[] row : rows) {
+            if (row == null || row.length < 4) continue;
+            String category = row[0] != null ? row[0].toString() : "Geral";
+            String sampleLabel = row[1] != null ? row[1].toString() : category;
+            long total = row[2] instanceof Number n ? n.longValue() : 0L;
+            long compliant = row[3] instanceof Number n ? n.longValue() : 0L;
+            if (total <= 0) continue;
             BigDecimal rate = BigDecimal.valueOf(compliant)
                     .multiply(new BigDecimal("100.00"))
                     .divide(BigDecimal.valueOf(total), 1, RoundingMode.HALF_UP);
-            String sampleLabel = items.get(0).getLabelSnapshot();
-            list.add(new CriteriaPerformanceDto(entry.getKey(), sampleLabel, total, compliant, rate));
+            list.add(new CriteriaPerformanceDto(category, sampleLabel, total, compliant, rate));
         }
         list.sort(Comparator.comparing(CriteriaPerformanceDto::complianceRatePercentage).reversed());
         return list;

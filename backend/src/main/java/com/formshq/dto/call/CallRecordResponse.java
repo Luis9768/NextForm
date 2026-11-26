@@ -54,7 +54,7 @@ public record CallRecordResponse(
         Evaluation eval = callRecord.getEvaluation();
         Map<String, Object> rawMeta = callRecord.getMetadata();
         Integer resolvedDuration = callRecord.getDurationSeconds();
-        if ((resolvedDuration == null || resolvedDuration == 210) && rawMeta != null) {
+        if (!omitLargeTranscript && (resolvedDuration == null || resolvedDuration == 210) && rawMeta != null) {
             Object trObj = rawMeta.get("transcricao");
             if (trObj instanceof String tr && !tr.isBlank()) {
                 Matcher mTime = TRANSCRIPT_TIME_PATTERN.matcher(tr);
@@ -77,11 +77,12 @@ public record CallRecordResponse(
             }
         }
         Map<String, Object> finalMeta = rawMeta;
-        if (omitLargeTranscript && rawMeta != null
-                && (rawMeta.containsKey("transcricao") || rawMeta.containsKey("aiEvaluationData"))) {
-            finalMeta = new LinkedHashMap<>(rawMeta);
-            finalMeta.remove("transcricao");
-            finalMeta.remove("aiEvaluationData");
+        if (omitLargeTranscript && rawMeta != null) {
+            if (rawMeta.containsKey("transcricao") || rawMeta.containsKey("aiEvaluationData")) {
+                finalMeta = new LinkedHashMap<>(rawMeta);
+                finalMeta.remove("transcricao");
+                finalMeta.remove("aiEvaluationData");
+            }
         }
         return new CallRecordResponse(
                 callRecord.getId(),

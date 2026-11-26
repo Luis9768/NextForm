@@ -41,7 +41,7 @@ public class CacheConfig implements CachingConfigurer {
 
         log.info("Cache distribuído L2 Redis ativado (RedisCacheManager).");
         RedisCacheConfiguration defaultConfig = RedisCacheConfiguration.defaultCacheConfig()
-                .entryTtl(Duration.ofMinutes(10))
+                .entryTtl(Duration.ofMinutes(60))
                 .disableCachingNullValues()
                 .prefixCacheNameWith("nexform:v1:")
                 .serializeValuesWith(
@@ -51,9 +51,9 @@ public class CacheConfig implements CachingConfigurer {
                 );
 
         Map<String, RedisCacheConfiguration> cacheConfigs = new HashMap<>();
-        cacheConfigs.put(CACHE_DASHBOARD, defaultConfig.entryTtl(Duration.ofMinutes(5)));
-        cacheConfigs.put(CACHE_EVALUATIONS, defaultConfig.entryTtl(Duration.ofMinutes(5)));
-        cacheConfigs.put(CACHE_CALLS, defaultConfig.entryTtl(Duration.ofMinutes(5)));
+        cacheConfigs.put(CACHE_DASHBOARD, defaultConfig.entryTtl(Duration.ofMinutes(60)));
+        cacheConfigs.put(CACHE_EVALUATIONS, defaultConfig.entryTtl(Duration.ofMinutes(60)));
+        cacheConfigs.put(CACHE_CALLS, defaultConfig.entryTtl(Duration.ofMinutes(60)));
 
         return RedisCacheManager.builder(redisConnectionFactory)
                 .cacheDefaults(defaultConfig)

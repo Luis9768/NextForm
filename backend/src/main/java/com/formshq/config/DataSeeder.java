@@ -16,6 +16,7 @@ import com.formshq.repository.EvaluationFormTemplateRepository;
 import com.formshq.repository.SectorRepository;
 import com.formshq.repository.UserRepository;
 import com.formshq.security.UserPrincipal;
+import com.formshq.service.DashboardService;
 import com.formshq.service.DirectusEvaluationSyncService;
 import com.formshq.service.EvaluationService;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class DataSeeder implements CommandLineRunner {
     private final CustomerRepository customerRepository;
     private final EvaluationFormTemplateRepository formTemplateRepository;
     private final CallRecordRepository callRecordRepository;
+    private final DashboardService dashboardService;
     private final EvaluationService evaluationService;
     private final DirectusEvaluationSyncService directusEvaluationSyncService;
     private final PasswordEncoder passwordEncoder;
@@ -81,6 +83,13 @@ public class DataSeeder implements CommandLineRunner {
                     log.warn("Aviso no reparo local de registros: {}", e.getMessage());
                 }
 
+                warmUpDashboardCache();
+
+                if (!directusEvaluationSyncService.isDirectusServerOnline()) {
+                    log.info("Directus externo desligado ou não configurado — pulando sincronização de boot e mantendo cache aquecido.");
+                    return;
+                }
+
                 long currentCallsCount = callRecordRepository.count();
                 boolean alreadyMigrated = currentCallsCount >= 500;
 
@@ -103,6 +112,7 @@ public class DataSeeder implements CommandLineRunner {
                             alreadyMigrated ? "incremental-15" : "completo",
                             evalResult.importedCount(),
                             evalResult.skippedDuplicates());
+                    warmUpDashboardCache();
                 } catch (Exception e) {
                     log.warn("Aviso ao sincronizar avaliações do Directus no boot: {}", e.getMessage());
                 }
@@ -496,6 +506,20 @@ public class DataSeeder implements CommandLineRunner {
         ), gestorPrincipal);
 
         log.info("Carga inicial concluída com sucesso! 5 usuários, 5 setores, 4 clientes, 2 formulários, 6 ligações e 3 avaliações criadas.");
+    }
+
+    private void warmUpDashboardCache() {
+        try {
+            List<User> managersAndAdmins = userRepository.findAll().stream()
+                    .filter(u -> u.isActive() && (u.getRole() == Role.ROLE_ADMIN || u.getRole() == Role.ROLE_GESTOR))
+                    .toList();
+            for (User u : managersAndAdmins) {
+                dashboardService.getSummary(new UserPrincipal(u));
+            }
+            log.info("Cache do Dashboard pré-aquecido para {} gestores/admins ativos.", managersAndAdmins.size());
+        } catch (Exception e) {
+            log.debug("Aviso ao pré-aquecer cache do Dashboard: {}", e.getMessage());
+        }
     }
 
     private void ensureBaseSectorsAndAdmin(boolean isTestProfile) {

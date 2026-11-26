@@ -154,7 +154,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const { data: analysts = [] } = useQuery({
     queryKey: ["analysts-sidebar-list", user?.id],
     queryFn: () => usersApi.list("ROLE_ANALISTA", true),
-    enabled: !!user && isGestor,
+    enabled: !!user && isGestor && activeModule === "people",
+    staleTime: 1000 * 60 * 10,
   });
 
   if (!user) {
@@ -411,7 +412,17 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       <Link
         key={item.href + item.label}
         href={item.href}
-        onClick={() => setMobileMenuOpen(false)}
+        onClick={() => {
+          setMobileMenuOpen(false);
+          if (item.href === "/forms" && typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("nexform:forms-reset"));
+          } else if (
+            item.href === "/forms?action=new" &&
+            typeof window !== "undefined"
+          ) {
+            window.dispatchEvent(new CustomEvent("nexform:forms-new"));
+          }
+        }}
         className={cn(
           "flex items-center justify-between gap-2.5 px-2.5 py-2 md:py-1.5 rounded-lg text-xs transition-colors",
           active
