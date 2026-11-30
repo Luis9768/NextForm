@@ -164,7 +164,11 @@ public class UserService {
                 .mustChangePassword(true)
                 .build();
 
-        return UserSummaryDto.fromEntity(userRepository.save(user));
+        User saved = userRepository.save(user);
+        if (saved.getRole() == Role.ROLE_ANALISTA) {
+            DirectusEvaluationSyncService.registerCustomAnalystEmail(saved.getEmail());
+        }
+        return UserSummaryDto.fromEntity(saved);
     }
 
     @Transactional

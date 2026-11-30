@@ -124,6 +124,60 @@ public class DirectusEvaluationSyncService {
     }
 
     private static final Set<String> PURGED_TEST_CALL_CODES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Set<String> CUSTOM_ALLOWED_ANALYST_EMAILS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private record OfficialAnalystEntry(
+            String canonicalName,
+            String email,
+            String sector,
+            List<String> legacyAliases
+    ) {}
+
+    private static final List<OfficialAnalystEntry> OFFICIAL_ANALYST_ROSTER = List.of(
+            // 1. AQUISIÇÃO (11 Aquisição + 9 Renta = 20 analistas)
+            new OfficialAnalystEntry("Fabiana Mendes Do Nascimento", "fabiana.nascimento@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Idalina Gonzales Rocha", "idalina@headsetbrasil.com", "Aquisição", List.of("Idalina", "idalina.rocha@headsetbrasil.com")),
+            new OfficialAnalystEntry("Juliana De Jesus Negretti Barboza", "juliana.barboza@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Lidiane Conceição", "lidiane.conceicao@headsetbrasil.com", "Aquisição", List.of("Lidiane Conceicao")),
+            new OfficialAnalystEntry("Luigi Dos Santos Alves", "luigi.alves@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Luiz Felipe Macena Dos Santos", "luiz.santos@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Maria Thais Dos Reis", "maria.thais@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Mateus De Souza Luciano", "mateus.luciano@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Bruna Oliveira Neves", "bruna.neves@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Flavian Coutinho Freitas Da Silva", "flavian.silva@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Jessica Alexandra Freitas Da Silva", "jessica.silva@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Ana Carolina Marques Dos Santos", "ana.carolina@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Bruno Wendel Santos De Assis", "bruno.assis@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Fabiana Bitencourt", "fabiana.bitencourt@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Lucas Soares Silva", "lucas.silva@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Patricia Dos Anjos Oliveira Lima", "patricia.lima@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Rosimeire Leal Do Nascimento", "rosimeire.nascimento@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Thamires De Souza Santos", "thamires.santos@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Cristiane De Souza Santos", "cristiane.santos@headsetbrasil.com", "Aquisição", List.of()),
+            new OfficialAnalystEntry("Suzi Chagas De Souza", "suzi.souza@headsetbrasil.com", "Aquisição", List.of()),
+
+            // 2. COBRANÇA & RETENÇÃO (7 analistas)
+            new OfficialAnalystEntry("Ana Cristina Alves Dos Santos", "ana.santos@headsetbrasil.com", "Cobrança & Retenção", List.of("Ana Cristina Alves Dos")),
+            new OfficialAnalystEntry("Ana Lúcia Muniz Ribeiro", "ana.ribeiro@headsetbrasil.com", "Cobrança & Retenção", List.of("Ana Lucia Muniz Ribeiro")),
+            new OfficialAnalystEntry("Fabio Vieira Cavalcante", "fabio.cavalcante@headsetbrasil.com", "Cobrança & Retenção", List.of()),
+            new OfficialAnalystEntry("Gustavo Prates De Oliveira", "gustavo.oliveira@headsetbrasil.com", "Cobrança & Retenção", List.of()),
+            new OfficialAnalystEntry("Keila Regina Dos Santos Nascimento", "keila.nascimento@headsetbrasil.com", "Cobrança & Retenção", List.of("Keila Regin Dos Santos Nascimento")),
+            new OfficialAnalystEntry("Maria Valquiria Da Silva", "maria.silva@headsetbrasil.com", "Cobrança & Retenção", List.of("Maria Valquiria Silva")),
+            new OfficialAnalystEntry("Dara Do Nascimento Oliveira", "daranascimento@headsetbrasil.com", "Cobrança & Retenção", List.of("Dara Nascimento", "dara.oliveira@headsetbrasil.com")),
+
+            // 3. SAC (11 analistas)
+            new OfficialAnalystEntry("Graziela Ferreira Fernandes", "graziela.fernandes@headsetbrasil.com", "SAC", List.of("Graziela Fe Fernandes")),
+            new OfficialAnalystEntry("Leonardo Alves De Medeiros", "leonardo.medeiros@headsetbrasil.com", "SAC", List.of("Leonardo Medeiros")),
+            new OfficialAnalystEntry("Marcella Ribeiro", "marcella.ribeiro@headsetbrasil.com", "SAC", List.of()),
+            new OfficialAnalystEntry("Miriã Cardoso Nunes", "miriacardoso@headsetbrasil.com", "SAC", List.of("Miriã Cardoso", "Miria Cardoso", "Miria Cardoso Nunes")),
+            new OfficialAnalystEntry("Jessica Andrade Silva", "jessicaandrade@headsetbrasil.com", "SAC", List.of("Jessica Andrade")),
+            new OfficialAnalystEntry("Daniele Talita Cardoso Dos Santos", "daniele.santos@headsetbrasil.com", "SAC", List.of()),
+            new OfficialAnalystEntry("Gabrielle Rosario Dos Santos", "gabrielle.santos@headsetbrasil.com", "SAC", List.of()),
+            new OfficialAnalystEntry("Maria Eduarda Souza Lucio", "maria.lucio@headsetbrasil.com", "SAC", List.of()),
+            new OfficialAnalystEntry("Natalia Dos Santos Rocha", "natalia.rocha@headsetbrasil.com", "SAC", List.of()),
+            new OfficialAnalystEntry("Nicolas Da Silva Barroso", "nicolas.barroso@headsetbrasil.com", "SAC", List.of()),
+            new OfficialAnalystEntry("Raissa Silva De Oliveira", "raissa.oliveira@headsetbrasil.com", "SAC", List.of())
+    );
 
     static {
         PURGED_TEST_CALL_CODES.addAll(Set.of(
@@ -169,6 +223,35 @@ public class DirectusEvaluationSyncService {
                     }
                 }
             }
+            java.nio.file.Path customAnalystsFile = java.nio.file.Paths.get("./data/custom_analysts.txt").toAbsolutePath().normalize();
+            if (java.nio.file.Files.exists(customAnalystsFile)) {
+                for (String line : java.nio.file.Files.readAllLines(customAnalystsFile)) {
+                    String clean = line != null ? line.trim().toLowerCase() : "";
+                    if (!clean.isEmpty()) {
+                        CUSTOM_ALLOWED_ANALYST_EMAILS.add(clean);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void registerCustomAnalystEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        String clean = email.trim().toLowerCase();
+        CUSTOM_ALLOWED_ANALYST_EMAILS.add(clean);
+        try {
+            java.nio.file.Path dataDir = java.nio.file.Paths.get("./data").toAbsolutePath().normalize();
+            java.nio.file.Files.createDirectories(dataDir);
+            java.nio.file.Path file = dataDir.resolve("custom_analysts.txt");
+            java.nio.file.Files.writeString(
+                    file,
+                    clean + System.lineSeparator(),
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND
+            );
         } catch (Exception ignored) {
         }
     }
@@ -396,16 +479,149 @@ public class DirectusEvaluationSyncService {
         }
         customerRepository.flush();
 
-        // Remove contas de analistas sintéticas/sujeira criadas por regex ou placeholders
+        // Remove contas de analistas sintéticas/sujeira e aplica a lista oficial dos 38 analistas ativos
+        enforceOfficialAnalystRoster();
+    }
+
+    private void enforceOfficialAnalystRoster() {
+        List<User> allUsers = new ArrayList<>(userRepository.findAll());
+        User priciane = allUsers.stream()
+                .filter(u -> u.getRole() == Role.ROLE_GESTOR && u.getName() != null && u.getName().toLowerCase().contains("priciane"))
+                .findFirst()
+                .orElse(null);
+        User kamila = allUsers.stream()
+                .filter(u -> u.getRole() == Role.ROLE_GESTOR && u.getName() != null && u.getName().toLowerCase().contains("kamila"))
+                .findFirst()
+                .orElse(priciane);
+        User fallbackAdmin = allUsers.stream()
+                .filter(u -> u.getRole() == Role.ROLE_ADMIN)
+                .findFirst()
+                .orElse(null);
+
+        String defaultPasswordHash = passwordEncoder.encode(userService.resolveFirstAccessPassword());
+        Set<UUID> allowedAnalystIds = new HashSet<>();
+
+        for (OfficialAnalystEntry entry : OFFICIAL_ANALYST_ROSTER) {
+            User targetManager = "Aquisição".equalsIgnoreCase(entry.sector())
+                    ? (priciane != null ? priciane : fallbackAdmin)
+                    : (kamila != null ? kamila : fallbackAdmin);
+
+            User matched = null;
+            for (User u : allUsers) {
+                if (u.getEmail() != null && u.getEmail().equalsIgnoreCase(entry.email())) {
+                    matched = u;
+                    break;
+                }
+            }
+            if (matched == null) {
+                String cleanCanonical = stripAccents(entry.canonicalName().toLowerCase());
+                for (User u : allUsers) {
+                    if (u.getRole() != Role.ROLE_ANALISTA) continue;
+                    String uName = stripAccents((u.getName() != null ? u.getName() : "").toLowerCase());
+                    if (uName.equals(cleanCanonical)) {
+                        matched = u;
+                        break;
+                    }
+                    for (String alias : entry.legacyAliases()) {
+                        String cleanAlias = stripAccents(alias.toLowerCase());
+                        if (uName.equals(cleanAlias) || (u.getEmail() != null && u.getEmail().equalsIgnoreCase(alias))) {
+                            matched = u;
+                            break;
+                        }
+                    }
+                    if (matched != null) break;
+                }
+            }
+
+            if (matched != null) {
+                boolean changed = false;
+                if (!entry.canonicalName().equals(matched.getName())) {
+                    matched.setName(entry.canonicalName());
+                    changed = true;
+                }
+                if (!entry.sector().equals(matched.getDepartment())) {
+                    matched.setDepartment(entry.sector());
+                    changed = true;
+                }
+                if (!matched.isActive()) {
+                    matched.setActive(true);
+                    changed = true;
+                }
+                if (matched.getManager() == null && targetManager != null) {
+                    matched.setManager(targetManager);
+                    changed = true;
+                }
+                if (changed) {
+                    matched = userRepository.save(matched);
+                }
+                allowedAnalystIds.add(matched.getId());
+            } else {
+                User created = userRepository.save(User.builder()
+                        .name(entry.canonicalName())
+                        .email(entry.email().toLowerCase())
+                        .passwordHash(defaultPasswordHash)
+                        .role(Role.ROLE_ANALISTA)
+                        .department(entry.sector())
+                        .manager(targetManager)
+                        .active(true)
+                        .mustChangePassword(true)
+                        .build());
+                allUsers.add(created);
+                allowedAnalystIds.add(created.getId());
+            }
+        }
+
+        for (User u : allUsers) {
+            if (u.getRole() == Role.ROLE_ANALISTA
+                    && u.getEmail() != null
+                    && CUSTOM_ALLOWED_ANALYST_EMAILS.contains(u.getEmail().trim().toLowerCase())) {
+                allowedAnalystIds.add(u.getId());
+            }
+        }
+        userRepository.flush();
+
+        // Remove avaliações, ligações, logs de transição e contas de analistas fora da lista oficial dos 38
+        for (Evaluation ev : evaluationRepository.findAllSummaryByOrderByEvaluatedAtDesc()) {
+            User an = ev.getAnalyst();
+            if (an != null && an.getRole() == Role.ROLE_ANALISTA && !allowedAnalystIds.contains(an.getId())) {
+                CallRecord cr = ev.getCallRecord();
+                if (cr != null) {
+                    cr.setEvaluation(null);
+                    callRecordRepository.save(cr);
+                }
+                evaluationRepository.delete(ev);
+            }
+        }
+        evaluationRepository.flush();
+
+        for (CallRecord cr : callRecordRepository.findAllByOrderByCallDateDesc()) {
+            User an = cr.getAnalyst();
+            if (an != null && an.getRole() == Role.ROLE_ANALISTA && !allowedAnalystIds.contains(an.getId())) {
+                if (cr.getEvaluation() != null) {
+                    Evaluation ev = cr.getEvaluation();
+                    cr.setEvaluation(null);
+                    callRecordRepository.saveAndFlush(cr);
+                    evaluationRepository.delete(ev);
+                    evaluationRepository.flush();
+                }
+                callRecordRepository.delete(cr);
+            }
+        }
+        callRecordRepository.flush();
+
         for (SectorTransitionLog logItem : sectorTransitionLogRepository.findAll()) {
-            if (isJunkOrSyntheticAnalyst(logItem.getAnalyst()) || isJunkOrSyntheticAnalyst(logItem.getChangedBy())) {
+            User an = logItem.getAnalyst();
+            User cb = logItem.getChangedBy();
+            boolean removeAn = an != null && (isJunkOrSyntheticAnalyst(an) || (an.getRole() == Role.ROLE_ANALISTA && !allowedAnalystIds.contains(an.getId())));
+            boolean removeCb = cb != null && (isJunkOrSyntheticAnalyst(cb) || (cb.getRole() == Role.ROLE_ANALISTA && !allowedAnalystIds.contains(cb.getId())));
+            if (removeAn || removeCb) {
                 sectorTransitionLogRepository.delete(logItem);
             }
         }
         sectorTransitionLogRepository.flush();
 
         for (User u : userRepository.findAll()) {
-            if (isJunkOrSyntheticAnalyst(u)) {
+            if (isJunkOrSyntheticAnalyst(u) || (u.getRole() == Role.ROLE_ANALISTA && !allowedAnalystIds.contains(u.getId()))) {
                 try {
                     userRepository.delete(u);
                 } catch (Exception ignored) {
@@ -1883,37 +2099,8 @@ public class DirectusEvaluationSyncService {
             }
         }
 
-        // Nunca cria contas genéricas ("Analista Directus", "Operador #...") ou nomes extraídos apenas por regex sem e-mail oficial do Directus
-        if (email == null || email.isBlank() || displayName == null || displayName.isBlank()) {
-            return null;
-        }
-
-        final String finalEmail = stripAccents(email.toLowerCase());
-        final String finalName = displayName;
-
-        for (User u : cachedUsers) {
-            if (u.getEmail().equalsIgnoreCase(finalEmail)) {
-                return u;
-            }
-        }
-
-        return userRepository.findByEmailIgnoreCase(finalEmail)
-                .orElseGet(() -> {
-                    User created = userRepository.save(User.builder()
-                            .name(finalName)
-                            .email(finalEmail)
-                            .passwordHash(passwordEncoder.encode(userService.resolveFirstAccessPassword()))
-                            .role(Role.ROLE_ANALISTA)
-                            .department(sectorName)
-                            .allowedSectors(sectorName)
-                            .manager(defaultManager)
-                            .active(true)
-                            .mustChangePassword(true)
-                            .build());
-                    cachedUsers.add(created);
-                    provisionedAnalysts.add(finalName + " <" + finalEmail + "> (" + sectorName + ")");
-                    return created;
-                });
+        // Retorna apenas analistas presentes na lista oficial de 38 analistas ativos (nunca cria analistas fora do quadro oficial)
+        return null;
     }
 
     private boolean hasAnyExplicitCriterionValue(
