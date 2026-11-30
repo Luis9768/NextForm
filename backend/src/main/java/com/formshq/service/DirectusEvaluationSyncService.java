@@ -180,39 +180,6 @@ public class DirectusEvaluationSyncService {
     );
 
     static {
-        PURGED_TEST_CALL_CODES.addAll(Set.of(
-                "call_838747",
-                "call_873023",
-                "call_937761",
-                "call_647720",
-                "call_814457",
-                "call_499063",
-                "call_264377",
-                "call_607413",
-                "call_445301",
-                "call_738049",
-                "call_304369",
-                "call_772014",
-                "call_798123",
-                "call_695083",
-                "call_881168",
-                "call_645294",
-                "call_192991",
-                "call_668495",
-                "call_424613",
-                "call_355980",
-                "call_891890",
-                "call_343595",
-                "call_454725",
-                "call_616302",
-                "call_840221",
-                "call_334024",
-                "call_472305",
-                "call_684570",
-                "call_252315",
-                "call_990192",
-                "call_190708"
-        ));
         try {
             java.nio.file.Path purgedFile = java.nio.file.Paths.get("./data/purged_calls.txt").toAbsolutePath().normalize();
             if (java.nio.file.Files.exists(purgedFile)) {
@@ -275,6 +242,18 @@ public class DirectusEvaluationSyncService {
                     java.nio.file.StandardOpenOption.CREATE,
                     java.nio.file.StandardOpenOption.APPEND
             );
+            java.nio.file.Path uploadsDir = dataDir.resolve("uploads");
+            if (java.nio.file.Files.isDirectory(uploadsDir)) {
+                try (var stream = java.nio.file.Files.list(uploadsDir)) {
+                    stream.filter(p -> p.getFileName().toString().toLowerCase().startsWith(clean + "_"))
+                          .forEach(p -> {
+                              try {
+                                  java.nio.file.Files.deleteIfExists(p);
+                              } catch (Exception ignored) {
+                              }
+                          });
+                }
+            }
         } catch (Exception e) {
             log.debug("Aviso ao persistir código de ligação excluída {}: {}", clean, e.getMessage());
         }
@@ -286,10 +265,6 @@ public class DirectusEvaluationSyncService {
         String email = u.getEmail() != null ? u.getEmail().trim().toLowerCase() : "";
         return name.startsWith("analista directus")
                 || name.startsWith("operador #")
-                || "luigi aqui".equals(name)
-                || "luiz jaquedatinh".equals(name)
-                || "matheus".equals(name)
-                || "miria".equals(name)
                 || email.startsWith("analista.directus")
                 || email.startsWith("operador.")
                 || email.endsWith("@empresa.com")
@@ -302,23 +277,8 @@ public class DirectusEvaluationSyncService {
         if (PURGED_TEST_CALL_CODES.contains(extId) || isJunkOrSyntheticAnalyst(cr.getAnalyst())) {
             return true;
         }
-        // Remove qualquer ligação PENDENTE órfã (gerada pelo antigo CustomerLookupService "telefonia" ou uploads de teste abandonados)
-        if (cr.getEvaluation() == null) {
-            boolean isRecentActiveUpload = "upload-manual".equalsIgnoreCase(cr.getChannel())
-                    && cr.getCallDate() != null
-                    && cr.getCallDate().isAfter(OffsetDateTime.now().minusMinutes(25));
-            if (!isRecentActiveUpload) {
-                return true;
-            }
-        }
-        String callDateStr = cr.getCallDate() != null ? cr.getCallDate().toString() : "";
         String audioUrl = cr.getAudioUrl() != null ? cr.getAudioUrl() : "";
-        String custName = cr.getCustomer() != null && cr.getCustomer().getName() != null ? cr.getCustomer().getName() : "";
-        return callDateStr.startsWith("2026-11-05T18:")
-                || callDateStr.startsWith("2026-11-05T19:")
-                || "Undefined".equalsIgnoreCase(custName)
-                || audioUrl.contains(".wav?duration=")
-                || audioUrl.contains("sem-audio-");
+        return audioUrl.contains(".wav?duration=") || audioUrl.contains("sem-audio-");
     }
 
     private Map<String, Object> extractSlimAiEvaluationCriteria(Map<String, Object> item) {
@@ -446,40 +406,7 @@ public class DirectusEvaluationSyncService {
         }
         callRecordRepository.flush();
 
-        // Limpa quaisquer campos fictícios legados em clientes já existentes no banco
-        for (Customer c : customerRepository.findAll()) {
-            boolean custModified = false;
-            if (c.getName() != null && (c.getName().startsWith("Contato ")
-                    || c.getName().startsWith("Cliente ")
-                    || c.getName().startsWith("Ticket "))) {
-                c.setName("");
-                custModified = true;
-            }
-            if ("000.000.000-00".equals(c.getDocument())) {
-                c.setDocument("");
-                custModified = true;
-            }
-            if (c.getEmail() != null && (c.getEmail().endsWith("@directus.com.br") || c.getEmail().endsWith("@email.com.br"))) {
-                c.setEmail("");
-                custModified = true;
-            }
-            if (c.getContractedPlan() != null && ("TIM Controle Smart / Plus".equals(c.getContractedPlan())
-                    || "Plano Assistencial".equals(c.getContractedPlan())
-                    || c.getContractedPlan().startsWith("Fibra Empresarial"))) {
-                c.setContractedPlan("");
-                custModified = true;
-            }
-            if (c.getProtocol() != null && (c.getProtocol().startsWith("PROT-2026-") || c.getProtocol().startsWith("DIR-"))) {
-                c.setProtocol("");
-                custModified = true;
-            }
-            if (custModified) {
-                customerRepository.save(c);
-            }
-        }
-        customerRepository.flush();
-
-        // Remove contas de analistas sintéticas/sujeira e aplica a lista oficial dos 38 analistas ativos
+        // Sincroniza o quadro oficial dos 38 analistas ativos
         enforceOfficialAnalystRoster();
     }
 
