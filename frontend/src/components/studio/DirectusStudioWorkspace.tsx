@@ -280,7 +280,7 @@ export function DirectusStudioWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `nexform-${contentLayout}-export.json`;
+    a.download = `nextform-${contentLayout}-export.json`;
     a.click();
     URL.revokeObjectURL(url);
   };

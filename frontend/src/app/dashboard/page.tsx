@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useQuery } from "@tanstack/react-query";
@@ -8,32 +9,42 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowUpRight,
-  BarChart3,
   Check,
   CheckCircle2,
-  ClipboardCheck,
   Eye,
   Headphones,
-  Layers,
   Pencil,
   PhoneCall,
-  Search,
-  ShieldAlert,
   X,
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { CallAudioPlayer } from "@/components/audio/CallAudioPlayer";
-import {
-  DeleteEvaluationModal,
-  DeleteEvaluationTarget,
-} from "@/components/evaluations/DeleteEvaluationModal";
-import { EditEvaluationScoreModal } from "@/components/evaluations/EditEvaluationScoreModal";
+import type { DeleteEvaluationTarget } from "@/components/evaluations/DeleteEvaluationModal";
 import { TablePagination } from "@/components/ui/TablePagination";
 import { useAuth } from "@/context/AuthContext";
 import { dashboardApi, sectorsApi } from "@/lib/api";
 import { formatDateTime, getEvaluationStatusBadge } from "@/lib/utils";
 import { Evaluation } from "@/types";
+
+const CallAudioPlayer = dynamic(
+  () =>
+    import("@/components/audio/CallAudioPlayer").then((m) => m.CallAudioPlayer),
+  { ssr: false }
+);
+const DeleteEvaluationModal = dynamic(
+  () =>
+    import("@/components/evaluations/DeleteEvaluationModal").then(
+      (m) => m.DeleteEvaluationModal
+    ),
+  { ssr: false }
+);
+const EditEvaluationScoreModal = dynamic(
+  () =>
+    import("@/components/evaluations/EditEvaluationScoreModal").then(
+      (m) => m.EditEvaluationScoreModal
+    ),
+  { ssr: false }
+);
 
 function formatLocalIsoDate(date: Date): string {
   const year = date.getFullYear();
@@ -1903,6 +1914,7 @@ export default function DashboardPage() {
                             {isGestor && (
                               <Link
                                 href={`/analysts/${analyst.analystId}`}
+                                prefetch={false}
                                 className="h-7 px-2.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-zinc-200 text-[11px] font-semibold inline-flex items-center"
                               >
                                 Avaliar
@@ -1911,19 +1923,13 @@ export default function DashboardPage() {
                           </div>
                         </div>
 
-                        {/* Animated Score Bar */}
+                        {/* Score Bar */}
                         <div className="w-full h-1.5 rounded-full bg-zinc-900 overflow-hidden">
-                          <motion.div
-                            initial={{ width: 0 }}
-                            animate={{
+                          <div
+                            style={{
                               width: `${Math.min(100, Math.max(4, score))}%`,
                             }}
-                            transition={{
-                              duration: 0.7,
-                              delay: idx * 0.08,
-                              ease: "easeOut",
-                            }}
-                            className="h-full bg-zinc-200 rounded-full"
+                            className="h-full bg-zinc-200 rounded-full transition-[width] duration-300 ease-out"
                           />
                         </div>
                       </div>
@@ -2166,6 +2172,7 @@ export default function DashboardPage() {
                           )}
                           <Link
                             href={`/evaluations/${ev.id}`}
+                            prefetch={false}
                             className="h-8 px-2.5 rounded-md bg-zinc-100 text-zinc-950 text-xs font-semibold hover:bg-zinc-200 transition-colors inline-flex items-center gap-1.5"
                           >
                             <Eye className="h-3.5 w-3.5" />
@@ -2247,6 +2254,7 @@ export default function DashboardPage() {
                         <div className="flex justify-end">
                           <Link
                             href={`/analysts/${analyst.analystId}`}
+                            prefetch={false}
                             className="h-8 px-3 rounded-md bg-zinc-100 text-zinc-950 font-semibold text-xs hover:bg-zinc-200 transition-colors inline-flex items-center"
                           >
                             Avaliar

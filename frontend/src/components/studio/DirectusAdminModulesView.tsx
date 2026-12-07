@@ -114,7 +114,7 @@ export function DirectusAdminModulesView({
     rule: StudioPolicyRule;
   } | null>(null);
 
-  const [projectName, setProjectName] = useState("NEXFORM");
+  const [projectName, setProjectName] = useState("NextForm");
   const [passingTarget, setPassingTarget] = useState("80");
   const [n8nKey, setN8nKey] = useState("n8n-secret-api-key-2026");
   const [customCss, setCustomCss] = useState(

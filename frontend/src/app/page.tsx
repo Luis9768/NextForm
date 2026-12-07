@@ -22,7 +22,7 @@ export default function HomePage() {
     <div className="min-h-screen flex items-center justify-center bg-[#050506]">
       <div className="flex items-center gap-3 text-zinc-400 text-xs font-mono">
         <div className="h-4 w-4 rounded-full border-2 border-zinc-200 border-t-transparent animate-spin" />
-        Inicializando NEXFORM...
+        Inicializando NextForm…
       </div>
     </div>
   );

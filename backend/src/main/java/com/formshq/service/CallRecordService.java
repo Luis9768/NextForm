@@ -743,10 +743,6 @@ public class CallRecordService {
     }
 
     @Transactional
-    @CacheEvict(
-            value = {CacheConfig.CACHE_DASHBOARD, CacheConfig.CACHE_EVALUATIONS, CacheConfig.CACHE_CALLS},
-            allEntries = true
-    )
     public void updateCallDurationByExternalId(String externalCallId, int durationSeconds) {
         if (externalCallId == null || externalCallId.isBlank() || durationSeconds <= 0 || durationSeconds > 14400) {
             return;

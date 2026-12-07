@@ -34,10 +34,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         setToken(savedToken);
         setUser(JSON.parse(savedUser));
+        document.cookie = "nextform_session=1; Path=/; SameSite=Lax; Max-Age=86400";
       } catch {
         localStorage.removeItem("formshq_token");
         localStorage.removeItem("formshq_user");
+        document.cookie = "nextform_session=; Path=/; SameSite=Lax; Max-Age=0";
       }
+    } else {
+      document.cookie = "nextform_session=; Path=/; SameSite=Lax; Max-Age=0";
     }
     setIsLoading(false);
   }, []);
@@ -56,13 +60,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const response = await authApi.login(email, password);
     localStorage.setItem("formshq_token", response.accessToken);
     localStorage.setItem("formshq_user", JSON.stringify(response.user));
+    document.cookie = "nextform_session=1; Path=/; SameSite=Lax; Max-Age=86400";
     setToken(response.accessToken);
     setUser(response.user);
 
     if (response.user.mustChangePassword) {
       router.push("/first-access");
-    } else if (response.user.role === "ROLE_ANALISTA") {
-      router.push("/dashboard");
     } else {
       router.push("/dashboard");
     }
@@ -76,6 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = () => {
     localStorage.removeItem("formshq_token");
     localStorage.removeItem("formshq_user");
+    document.cookie = "nextform_session=; Path=/; SameSite=Lax; Max-Age=0";
     setToken(null);
     setUser(null);
     router.replace("/login");

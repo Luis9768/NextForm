@@ -1,9 +1,6 @@
 package com.formshq.service;
 
 import com.formshq.config.CacheConfig;
-import com.formshq.domain.entity.CallRecord;
-import com.formshq.domain.entity.Evaluation;
-import com.formshq.domain.entity.EvaluationItemSnapshot;
 import com.formshq.domain.entity.User;
 import com.formshq.domain.enums.CallStatus;
 import com.formshq.domain.enums.EvaluationStatus;
@@ -40,11 +37,19 @@ public class DashboardService {
     private final SectorScopePolicy sectorScopePolicy;
 
     @Transactional(readOnly = true)
+    @Cacheable(
+            value = CacheConfig.CACHE_DASHBOARD,
+            key = "T(com.formshq.dto.dashboard.DashboardFilter).empty().cacheKey(#currentUser)"
+    )
     public DashboardSummaryResponse getSummary(UserPrincipal currentUser) {
-        return getSummary(currentUser, DashboardFilter.empty());
+        return computeSummary(currentUser, DashboardFilter.empty());
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(
+            value = CacheConfig.CACHE_DASHBOARD,
+            key = "T(com.formshq.dto.dashboard.DashboardFilter).of(#sectorFilter, null, #analystIdFilter, #startDate, #endDate).cacheKey(#currentUser)"
+    )
     public DashboardSummaryResponse getSummary(
             UserPrincipal currentUser,
             String sectorFilter,
@@ -52,32 +57,37 @@ public class DashboardService {
             LocalDate startDate,
             LocalDate endDate
     ) {
-        return getSummary(currentUser, DashboardFilter.of(sectorFilter, null, analystIdFilter, startDate, endDate));
+        return computeSummary(currentUser, DashboardFilter.of(sectorFilter, null, analystIdFilter, startDate, endDate));
     }
 
     @Transactional(readOnly = true)
     @Cacheable(
             value = CacheConfig.CACHE_DASHBOARD,
-            key = "#filter.cacheKey(#currentUser.id)"
+            key = "#filter.cacheKey(#currentUser)"
     )
     public DashboardSummaryResponse getSummary(
             UserPrincipal currentUser,
             DashboardFilter filter
     ) {
-        DashboardFilter effectiveFilter = filter != null ? filter : DashboardFilter.empty();
+        return computeSummary(currentUser, filter != null ? filter : DashboardFilter.empty());
+    }
 
-        List<CallRecord> calls;
-        List<Evaluation> evaluations;
+    private DashboardSummaryResponse computeSummary(
+            UserPrincipal currentUser,
+            DashboardFilter effectiveFilter
+    ) {
+        List<CallDashboardRow> calls;
+        List<EvaluationDashboardRow> evaluations;
         List<User> analysts;
 
         if (currentUser.isAnalista()) {
             UUID selfId = currentUser.getId();
-            calls = callRecordRepository.findByAnalystIdOrderByCallDateDesc(selfId);
-            evaluations = evaluationRepository.findByAnalystIdOrderByEvaluatedAtDesc(selfId);
+            calls = callRecordRepository.findDashboardRowsByAnalystId(selfId);
+            evaluations = evaluationRepository.findDashboardRowsByAnalystId(selfId);
             analysts = userRepository.findById(selfId).map(List::of).orElse(List.of());
         } else {
-            calls = callRecordRepository.findAllByOrderByCallDateDesc();
-            evaluations = evaluationRepository.findAllByOrderByEvaluatedAtDesc();
+            calls = callRecordRepository.findAllDashboardRows();
+            evaluations = evaluationRepository.findAllDashboardRows();
             analysts = userRepository.findByRoleOrderByNameAsc(Role.ROLE_ANALISTA);
 
             if (!currentUser.isAdmin() && currentUser.isGestor()) {
@@ -87,10 +97,10 @@ public class DashboardService {
                             .filter(a -> sectorScopePolicy.isSectorAllowed(allowed, a.getDepartment()))
                             .toList();
                     evaluations = evaluations.stream()
-                            .filter(e -> sectorScopePolicy.isSectorAllowed(allowed, sectorScopePolicy.resolveEvaluationSector(e)))
+                            .filter(e -> sectorScopePolicy.isSectorAllowed(allowed, e.resolvedSector()))
                             .toList();
                     calls = calls.stream()
-                            .filter(c -> c.getAnalyst() != null && sectorScopePolicy.isSectorAllowed(allowed, c.getAnalyst().getDepartment()))
+                            .filter(c -> sectorScopePolicy.isSectorAllowed(allowed, c.resolvedSector()))
                             .toList();
                 }
             }
@@ -99,17 +109,17 @@ public class DashboardService {
         // 1. Aplica filtro de período (startDate..endDate) a avaliações E ligações antes de calcular médias por setor
         if (effectiveFilter.hasDateFilter()) {
             evaluations = evaluations.stream()
-                    .filter(e -> effectiveFilter.matchesDate(e.getEvaluatedAt()))
+                    .filter(e -> effectiveFilter.matchesDate(e.evaluatedAt()))
                     .toList();
 
             Set<UUID> matchingEvaluatedCallIds = evaluations.stream()
-                    .map(e -> e.getCallRecord() != null ? e.getCallRecord().getId() : null)
+                    .map(EvaluationDashboardRow::callRecordId)
                     .filter(Objects::nonNull)
                     .collect(Collectors.toSet());
 
             calls = calls.stream()
-                    .filter(c -> matchingEvaluatedCallIds.contains(c.getId())
-                            || (c.getEvaluation() == null && effectiveFilter.matchesDate(c.getCallDate())))
+                    .filter(c -> matchingEvaluatedCallIds.contains(c.id())
+                            || (c.evaluationId() == null && effectiveFilter.matchesDate(c.callDate())))
                     .toList();
         }
 
@@ -122,15 +132,10 @@ public class DashboardService {
                     .filter(a -> effectiveFilter.matchesSector(a.getDepartment()))
                     .toList();
             evaluations = evaluations.stream()
-                    .filter(e -> effectiveFilter.matchesSector(sectorScopePolicy.resolveEvaluationSector(e)))
+                    .filter(e -> effectiveFilter.matchesSector(e.resolvedSector()))
                     .toList();
             calls = calls.stream()
-                    .filter(c -> {
-                        if (c.getEvaluation() != null) {
-                            return effectiveFilter.matchesSector(sectorScopePolicy.resolveEvaluationSector(c.getEvaluation()));
-                        }
-                        return c.getAnalyst() != null && effectiveFilter.matchesSector(c.getAnalyst().getDepartment());
-                    })
+                    .filter(c -> effectiveFilter.matchesSector(c.resolvedSector()))
                     .toList();
         }
 
@@ -139,25 +144,25 @@ public class DashboardService {
             UUID targetAnalystId = effectiveFilter.analystId();
             analysts = analysts.stream().filter(a -> a.getId().equals(targetAnalystId)).toList();
             evaluations = evaluations.stream()
-                    .filter(e -> e.getAnalyst() != null && e.getAnalyst().getId().equals(targetAnalystId))
+                    .filter(e -> targetAnalystId.equals(e.analystId()))
                     .toList();
             calls = calls.stream()
-                    .filter(c -> c.getAnalyst() != null && c.getAnalyst().getId().equals(targetAnalystId))
+                    .filter(c -> targetAnalystId.equals(c.analystId()))
                     .toList();
         }
 
         long totalCalls = calls.size();
-        long pendingCalls = calls.stream().filter(c -> c.getStatus() == CallStatus.PENDENTE).count();
+        long pendingCalls = calls.stream().filter(c -> c.status() == CallStatus.PENDENTE).count();
         long evaluatedCalls = evaluations.size();
 
         OffsetDateTime thirtyDaysAgo = OffsetDateTime.now().minusDays(30);
         long monthlyEvaluationsCount = evaluations.stream()
-                .filter(e -> e.getEvaluatedAt() != null && e.getEvaluatedAt().isAfter(thirtyDaysAgo))
+                .filter(e -> e.evaluatedAt() != null && e.evaluatedAt().isAfter(thirtyDaysAgo))
                 .count();
 
-        long approvedCount = evaluations.stream().filter(e -> e.getStatus() == EvaluationStatus.APROVADO).count();
-        long failedCount = evaluations.stream().filter(e -> e.getStatus() == EvaluationStatus.REPROVADO).count();
-        long fatalErrorCount = evaluations.stream().filter(e -> e.getStatus() == EvaluationStatus.ZERADO_ERRO_GRAVE).count();
+        long approvedCount = evaluations.stream().filter(e -> e.status() == EvaluationStatus.APROVADO).count();
+        long failedCount = evaluations.stream().filter(e -> e.status() == EvaluationStatus.REPROVADO).count();
+        long fatalErrorCount = evaluations.stream().filter(e -> e.status() == EvaluationStatus.ZERADO_ERRO_GRAVE).count();
 
         BigDecimal averageScorePercentage = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         BigDecimal approvalRatePercentage = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -165,7 +170,8 @@ public class DashboardService {
 
         if (evaluatedCalls > 0) {
             BigDecimal sumScores = evaluations.stream()
-                    .map(Evaluation::getFinalScorePercentage)
+                    .map(EvaluationDashboardRow::finalScorePercentage)
+                    .filter(Objects::nonNull)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             averageScorePercentage = sumScores.divide(BigDecimal.valueOf(evaluatedCalls), 2, RoundingMode.HALF_UP);
 
@@ -178,29 +184,30 @@ public class DashboardService {
                     .divide(BigDecimal.valueOf(evaluatedCalls), 2, RoundingMode.HALF_UP);
         }
 
-        Map<UUID, List<CallRecord>> callsByAnalyst = calls.stream()
-                .filter(c -> c.getAnalyst() != null)
-                .collect(Collectors.groupingBy(c -> c.getAnalyst().getId()));
-        Map<UUID, List<Evaluation>> evalsByAnalyst = evaluations.stream()
-                .filter(e -> e.getAnalyst() != null)
-                .collect(Collectors.groupingBy(e -> e.getAnalyst().getId()));
+        Map<UUID, List<CallDashboardRow>> callsByAnalyst = calls.stream()
+                .filter(c -> c.analystId() != null)
+                .collect(Collectors.groupingBy(CallDashboardRow::analystId));
+        Map<UUID, List<EvaluationDashboardRow>> evalsByAnalyst = evaluations.stream()
+                .filter(e -> e.analystId() != null)
+                .collect(Collectors.groupingBy(EvaluationDashboardRow::analystId));
 
         List<AnalystPerformanceDto> ranking = new ArrayList<>();
         for (User analyst : analysts) {
-            List<CallRecord> aCalls = callsByAnalyst.getOrDefault(analyst.getId(), List.of());
-            List<Evaluation> aEvals = evalsByAnalyst.getOrDefault(analyst.getId(), List.of());
+            List<CallDashboardRow> aCalls = callsByAnalyst.getOrDefault(analyst.getId(), List.of());
+            List<EvaluationDashboardRow> aEvals = evalsByAnalyst.getOrDefault(analyst.getId(), List.of());
 
             long aTotalCalls = aCalls.size();
-            long aPending = aCalls.stream().filter(c -> c.getStatus() == CallStatus.PENDENTE).count();
+            long aPending = aCalls.stream().filter(c -> c.status() == CallStatus.PENDENTE).count();
             long aEvaluated = aEvals.size();
-            long aApproved = aEvals.stream().filter(e -> e.getStatus() == EvaluationStatus.APROVADO).count();
-            long aFailed = aEvals.stream().filter(e -> e.getStatus() == EvaluationStatus.REPROVADO).count();
-            long aFatal = aEvals.stream().filter(e -> e.getStatus() == EvaluationStatus.ZERADO_ERRO_GRAVE).count();
+            long aApproved = aEvals.stream().filter(e -> e.status() == EvaluationStatus.APROVADO).count();
+            long aFailed = aEvals.stream().filter(e -> e.status() == EvaluationStatus.REPROVADO).count();
+            long aFatal = aEvals.stream().filter(e -> e.status() == EvaluationStatus.ZERADO_ERRO_GRAVE).count();
 
             BigDecimal aAvg = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
             if (aEvaluated > 0) {
                 BigDecimal sum = aEvals.stream()
-                        .map(Evaluation::getFinalScorePercentage)
+                        .map(EvaluationDashboardRow::finalScorePercentage)
+                        .filter(Objects::nonNull)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 aAvg = sum.divide(BigDecimal.valueOf(aEvaluated), 2, RoundingMode.HALF_UP);
             }
@@ -234,7 +241,7 @@ public class DashboardService {
 
         List<EvaluationResponse> recentEvaluations = evaluations.stream()
                 .limit(100)
-                .map(EvaluationResponse::fromEntityListSummary)
+                .map(EvaluationDashboardRow::toSummaryResponse)
                 .toList();
 
         return new DashboardSummaryResponse(
@@ -257,22 +264,23 @@ public class DashboardService {
         );
     }
 
-    private List<SectorPerformanceDto> buildSectorAverages(List<Evaluation> evaluations) {
-        Map<String, List<Evaluation>> bySector = evaluations.stream()
-                .collect(Collectors.groupingBy(sectorScopePolicy::resolveEvaluationSector, LinkedHashMap::new, Collectors.toList()));
+    private List<SectorPerformanceDto> buildSectorAverages(List<EvaluationDashboardRow> evaluations) {
+        Map<String, List<EvaluationDashboardRow>> bySector = evaluations.stream()
+                .collect(Collectors.groupingBy(EvaluationDashboardRow::resolvedSector, LinkedHashMap::new, Collectors.toList()));
 
         List<SectorPerformanceDto> result = new ArrayList<>();
-        for (Map.Entry<String, List<Evaluation>> entry : bySector.entrySet()) {
-            List<Evaluation> sectorEvals = entry.getValue();
+        for (Map.Entry<String, List<EvaluationDashboardRow>> entry : bySector.entrySet()) {
+            List<EvaluationDashboardRow> sectorEvals = entry.getValue();
             long count = sectorEvals.size();
             if (count == 0) continue;
 
             BigDecimal sum = sectorEvals.stream()
-                    .map(Evaluation::getFinalScorePercentage)
+                    .map(EvaluationDashboardRow::finalScorePercentage)
+                    .filter(Objects::nonNull)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal avg = sum.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
 
-            long approved = sectorEvals.stream().filter(e -> e.getStatus() == EvaluationStatus.APROVADO).count();
+            long approved = sectorEvals.stream().filter(e -> e.status() == EvaluationStatus.APROVADO).count();
             BigDecimal approvalRate = BigDecimal.valueOf(approved)
                     .multiply(new BigDecimal("100.00"))
                     .divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
@@ -284,7 +292,7 @@ public class DashboardService {
     }
 
     private List<CriteriaPerformanceDto> buildCriteriaComparisonFast(
-            List<Evaluation> evaluations,
+            List<EvaluationDashboardRow> evaluations,
             boolean isUnfilteredGlobalScope
     ) {
         if (evaluations.isEmpty()) {
@@ -296,7 +304,7 @@ public class DashboardService {
             rows = evaluationRepository.aggregateAllCriteriaPerformance();
         } else {
             List<UUID> targetIds = evaluations.stream()
-                    .map(Evaluation::getId)
+                    .map(EvaluationDashboardRow::id)
                     .filter(Objects::nonNull)
                     .toList();
             if (targetIds.isEmpty()) {
@@ -350,21 +358,25 @@ public class DashboardService {
         return list;
     }
 
-    private List<ScoreTimelinePointDto> buildTimeline(List<Evaluation> evaluations) {
-        Map<String, List<Evaluation>> groupedByDay = new LinkedHashMap<>();
-        List<Evaluation> chronological = new ArrayList<>(evaluations);
-        chronological.sort(Comparator.comparing(Evaluation::getEvaluatedAt));
+    private List<ScoreTimelinePointDto> buildTimeline(List<EvaluationDashboardRow> evaluations) {
+        Map<String, List<EvaluationDashboardRow>> groupedByDay = new LinkedHashMap<>();
+        List<EvaluationDashboardRow> chronological = new ArrayList<>(evaluations);
+        chronological.sort(Comparator.comparing(
+                EvaluationDashboardRow::evaluatedAt,
+                Comparator.nullsLast(Comparator.naturalOrder())
+        ));
 
-        for (Evaluation ev : chronological) {
-            String key = ev.getEvaluatedAt() != null ? ev.getEvaluatedAt().format(DAY_FMT) : "Hoje";
+        for (EvaluationDashboardRow ev : chronological) {
+            String key = ev.evaluatedAt() != null ? ev.evaluatedAt().format(DAY_FMT) : "Hoje";
             groupedByDay.computeIfAbsent(key, k -> new ArrayList<>()).add(ev);
         }
 
         List<ScoreTimelinePointDto> points = new ArrayList<>();
-        for (Map.Entry<String, List<Evaluation>> entry : groupedByDay.entrySet()) {
-            List<Evaluation> dayEvals = entry.getValue();
+        for (Map.Entry<String, List<EvaluationDashboardRow>> entry : groupedByDay.entrySet()) {
+            List<EvaluationDashboardRow> dayEvals = entry.getValue();
             BigDecimal sum = dayEvals.stream()
-                    .map(Evaluation::getFinalScorePercentage)
+                    .map(EvaluationDashboardRow::finalScorePercentage)
+                    .filter(Objects::nonNull)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal avg = sum.divide(BigDecimal.valueOf(dayEvals.size()), 1, RoundingMode.HALF_UP);
             points.add(new ScoreTimelinePointDto(entry.getKey(), avg, dayEvals.size()));

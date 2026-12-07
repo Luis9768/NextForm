@@ -38,8 +38,14 @@ public class SectorScopePolicy {
         if (caller == null || caller.isAdmin() || caller.getRole() != Role.ROLE_GESTOR) {
             return Set.of();
         }
-        User manager = userRepository.findById(caller.getId()).orElse(null);
-        return extractAllowedSectors(manager);
+        String raw = caller.getAllowedSectors();
+        if (raw == null || raw.isBlank()) {
+            return Set.of();
+        }
+        return Arrays.stream(raw.split(","))
+                .map(s -> s.trim().toLowerCase())
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     public boolean isSectorAllowed(Set<String> allowedSectors, String... candidateSectors) {

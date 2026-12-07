@@ -128,22 +128,22 @@ export function NexformLogo({
       {/* Wordmark Lockup */}
       {!iconOnly && (
         <div className="flex flex-col justify-center leading-none">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center">
             <span
               className={cn(
                 titleSize,
-                "font-extrabold tracking-[0.06em] text-zinc-950 dark:text-white"
+                "font-extrabold tracking-tight text-zinc-950 dark:text-white"
               )}
             >
-              NEX
+              Next
             </span>
             <span
               className={cn(
                 titleSize,
-                "font-light tracking-[0.08em] text-zinc-500 dark:text-zinc-400"
+                "font-light tracking-tight text-zinc-500 dark:text-zinc-400"
               )}
             >
-              FORM
+              Form
             </span>
           </div>
           {showSubtitle && (

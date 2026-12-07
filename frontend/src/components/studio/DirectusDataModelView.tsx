@@ -73,7 +73,7 @@ const SYSTEM_COLLECTIONS = [
   },
   {
     collection: "sys_settings",
-    note: "Configurações globais do NEXFORM, tema, armazenamento de áudio e chaves de API",
+    note: "Configurações globais do NextForm, tema, armazenamento de áudio e chaves de API",
     fieldsCount: 22,
   },
   {
@@ -150,7 +150,7 @@ export function DirectusDataModelView({
         collection: newColKey.trim() || "nova_colecao",
         displayName: newColName.trim() || newColKey.trim() || "Nova Coleção",
         description:
-          newColDesc.trim() || "Coleção criada no Modelo de Dados NEXFORM.",
+          newColDesc.trim() || "Coleção criada no Modelo de Dados NextForm.",
         primaryKeyType: newColPkType,
       }),
     onSuccess: (created) => {
@@ -357,7 +357,7 @@ export function DirectusDataModelView({
                 </span>
               </span>
               <span className="text-[11px] text-zinc-500">
-                 Tabelas internas NEXFORM
+                 Tabelas internas NextForm
               </span>
             </button>
 
@@ -554,7 +554,7 @@ export function DirectusDataModelView({
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <div>
                   <span className="text-[10px] font-mono uppercase text-zinc-500">
-                    Modelo de Dados NEXFORM
+                    Modelo de Dados NextForm
                   </span>
                   <h3 className="text-base font-bold text-zinc-100">
                     Criar Nova Coleção

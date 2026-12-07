@@ -1,5 +1,7 @@
 package com.formshq.dto.dashboard;
 
+import com.formshq.security.UserPrincipal;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -129,10 +131,41 @@ public final class DashboardFilter {
     }
 
     public String cacheKey(UUID userId) {
+        return buildCacheKey("USER:" + userId);
+    }
+
+    /**
+     * Chave determinística compartilhada por escopo de visibilidade:
+     * todos os Admins compartilham a mesma entrada de cache; Gestores com os mesmos setores autorizados
+     * compartilham a mesma entrada; Analistas permanecem isolados pelo próprio UUID.
+     */
+    public String cacheKey(UserPrincipal caller) {
+        if (caller == null) {
+            return buildCacheKey("ANON");
+        }
+        if (caller.isAdmin()) {
+            return buildCacheKey("ADMIN");
+        }
+        if (caller.isGestor()) {
+            String rawAllowed = caller.getAllowedSectors();
+            String scopePart = (rawAllowed == null || rawAllowed.isBlank())
+                    ? "ALL"
+                    : Arrays.stream(rawAllowed.split(","))
+                            .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                            .filter(s -> !s.isEmpty())
+                            .sorted()
+                            .distinct()
+                            .collect(Collectors.joining("|"));
+            return buildCacheKey("GESTOR:" + scopePart);
+        }
+        return buildCacheKey("ANALISTA:" + caller.getId());
+    }
+
+    private String buildCacheKey(String callerScope) {
         String sectorsKey = normalizedSectors.isEmpty()
                 ? "ALL"
                 : normalizedSectors.stream().collect(Collectors.joining("|"));
-        return userId
+        return callerScope
                 + ":" + sectorsKey
                 + ":" + (analystId != null ? analystId : "ALL")
                 + ":" + (startDate != null ? startDate : "")

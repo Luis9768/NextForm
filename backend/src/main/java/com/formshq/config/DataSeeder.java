@@ -74,7 +74,6 @@ public class DataSeeder implements CommandLineRunner {
         ensureRetencaoFormTemplate();
 
         if (!isTestProfile) {
-            ensureBootstrapEnvAdmin();
             java.util.concurrent.CompletableFuture.runAsync(() -> {
                 try {
                     directusEvaluationSyncService.repairLocalDatabaseRecords();
@@ -513,10 +512,17 @@ public class DataSeeder implements CommandLineRunner {
             List<User> managersAndAdmins = userRepository.findAll().stream()
                     .filter(u -> u.isActive() && (u.getRole() == Role.ROLE_ADMIN || u.getRole() == Role.ROLE_GESTOR))
                     .toList();
+            java.util.Set<String> warmedKeys = new java.util.HashSet<>();
+            com.formshq.dto.dashboard.DashboardFilter emptyFilter = com.formshq.dto.dashboard.DashboardFilter.empty();
             for (User u : managersAndAdmins) {
-                dashboardService.getSummary(new UserPrincipal(u));
+                UserPrincipal principal = new UserPrincipal(u);
+                String key = emptyFilter.cacheKey(principal);
+                if (warmedKeys.add(key)) {
+                    dashboardService.getSummary(principal, emptyFilter);
+                }
             }
-            log.info("Cache do Dashboard pré-aquecido para {} gestores/admins ativos.", managersAndAdmins.size());
+            log.info("Cache do Dashboard pré-aquecido com sucesso para {} escopos distintos (cobrindo {} gestores/admins ativos).",
+                    warmedKeys.size(), managersAndAdmins.size());
         } catch (Exception e) {
             log.debug("Aviso ao pré-aquecer cache do Dashboard: {}", e.getMessage());
         }

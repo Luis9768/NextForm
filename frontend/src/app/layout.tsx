@@ -6,9 +6,9 @@ import { Providers } from "@/components/Providers";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "NEXFORM | Gestão de Qualidade, Pessoas & Auditoria de Ligações",
+  title: "NextForm | Gestão de Qualidade, Pessoas & Auditoria de Ligações",
   description:
-    "Plataforma corporativa NEXFORM para Monitoria de Qualidade, Desenvolvimento de Equipes (RH/QA), Formulários Dinâmicos e Auditoria de Atendimento.",
+    "Plataforma corporativa NextForm para Monitoria de Qualidade, Desenvolvimento de Equipes (RH/QA), Formulários Dinâmicos e Auditoria de Atendimento.",
 };
 
 export default function RootLayout({

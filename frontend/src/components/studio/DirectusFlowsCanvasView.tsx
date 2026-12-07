@@ -448,7 +448,7 @@ export function DirectusFlowsCanvasView() {
 
             <div className="flex items-center gap-2 text-[11px]">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Motor de Automação NEXFORM Ativo</span>
+              <span>Motor de Automação NextForm Ativo</span>
             </div>
           </div>
         </div>

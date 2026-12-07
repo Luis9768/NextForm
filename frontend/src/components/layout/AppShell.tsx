@@ -167,27 +167,27 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     { title: string; subtitle: string }
   > = {
     content: {
-      title: "NEXFORM",
+      title: "NextForm",
       subtitle: isGestor ? "Monitoria & Qualidade" : "Portal do Analista",
     },
     people: {
-      title: "NEXFORM",
+      title: "NextForm",
       subtitle: "Pessoas & Setores",
     },
     files: {
-      title: "NEXFORM",
+      title: "NextForm",
       subtitle: "Gravações & Fila",
     },
     insights: {
-      title: "NEXFORM",
+      title: "NextForm",
       subtitle: "Indicadores & Relatórios",
     },
     cloud: {
-      title: "NEXFORM",
+      title: "NextForm",
       subtitle: "Integrações & Automação",
     },
     settings: {
-      title: "NEXFORM",
+      title: "NextForm",
       subtitle: "Configurações",
     },
   };
@@ -402,7 +402,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       return isGestor ? "Avaliações" : "Minhas Avaliações";
     if (pathname.startsWith("/forms")) return "Formulários";
     if (pathname.startsWith("/integrations")) return "Webhooks & n8n";
-    return "NEXFORM";
+    return "NextForm";
   };
 
   const renderNavItem = (item: NavItem) => {
@@ -454,7 +454,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               handleSelectModule("content", "/dashboard", isMobileDrawer)
             }
             className="flex items-center justify-center mb-1.5"
-            title="NEXFORM Início"
+            title="NextForm Início"
           >
             <NexformLogo size="md" iconOnly />
           </button>
@@ -684,6 +684,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                         <Link
                           key={analyst.id}
                           href={href}
+                          prefetch={false}
                           onClick={() => setMobileMenuOpen(false)}
                           className={cn(
                             "flex items-center justify-between gap-2 px-2.5 py-2 md:py-1.5 rounded-lg text-xs transition-colors",
@@ -1001,7 +1002,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <Suspense
       fallback={
         <div className="h-[100dvh] w-full bg-[#0b0b0d] flex items-center justify-center text-xs font-mono text-zinc-500">
-          Carregando espaço de trabalho NEXFORM...
+          Carregando espaço de trabalho NextForm…
         </div>
       }
     >

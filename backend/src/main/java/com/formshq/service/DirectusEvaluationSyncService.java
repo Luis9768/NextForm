@@ -112,7 +112,13 @@ public class DirectusEvaluationSyncService {
         }
         try {
             String cleanBase = configuredDirectusBaseUrl.trim().replaceAll("/+$", "");
-            var response = RestClient.create()
+            org.springframework.http.client.SimpleClientHttpRequestFactory rf =
+                    new org.springframework.http.client.SimpleClientHttpRequestFactory();
+            rf.setConnectTimeout(3000);
+            rf.setReadTimeout(3000);
+            var response = RestClient.builder()
+                    .requestFactory(rf)
+                    .build()
                     .get()
                     .uri(cleanBase + "/server/ping")
                     .retrieve()
