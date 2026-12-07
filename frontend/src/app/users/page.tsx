@@ -36,7 +36,7 @@ function getInitials(name: string): string {
 }
 
 export default function UsersManagementPage() {
-  const { isAdmin, isGestor } = useAuth();
+  const { user, isAdmin, isGestor } = useAuth();
   const queryClient = useQueryClient();
 
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
@@ -52,8 +52,12 @@ export default function UsersManagementPage() {
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [newRole, setNewRole] = useState<Role>("ROLE_ANALISTA");
   const [newDepartment, setNewDepartment] = useState("SAC");
+  const [newManagerAllowedSectors, setNewManagerAllowedSectors] = useState<
+    string[]
+  >([]);
 
   // Modal Definir Setores (Admin -> Gestor)
   const [editingManager, setEditingManager] = useState<UserSummary | null>(
@@ -85,6 +89,50 @@ export default function UsersManagementPage() {
     queryFn: () => sectorsApi.list(false),
     enabled: isGestor,
   });
+
+  const creatableSectors = useMemo(() => {
+    const allSectorNames =
+      sectors.length > 0
+        ? sectors.map((s) => s.name)
+        : ["SAC", "Cobrança & Retenção", "Aquisição"];
+
+    if (isAdmin) {
+      return allSectorNames;
+    }
+
+    const callerAllowed = (user?.allowedSectors || [])
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (callerAllowed.length === 0) {
+      return allSectorNames;
+    }
+
+    const allowedLower = new Set(callerAllowed.map((s) => s.toLowerCase()));
+    const filtered = allSectorNames.filter((name) =>
+      allowedLower.has(name.toLowerCase())
+    );
+    return filtered.length > 0 ? filtered : callerAllowed;
+  }, [sectors, isAdmin, user?.allowedSectors]);
+
+  const openCreateUserModal = () => {
+    setFeedbackError(null);
+    setNewName("");
+    setNewEmail("");
+    setNewPassword("");
+    setShowCreatePassword(false);
+    setNewRole("ROLE_ANALISTA");
+    setNewDepartment(creatableSectors[0] || "SAC");
+    setNewManagerAllowedSectors(creatableSectors);
+    setShowCreateModal(true);
+  };
+
+  const toggleNewManagerSector = (sectorName: string) => {
+    setNewManagerAllowedSectors((prev) =>
+      prev.includes(sectorName)
+        ? prev.filter((s) => s !== sectorName)
+        : [...prev, sectorName]
+    );
+  };
 
   const filteredUsers = useMemo(() => {
     if (!searchQuery.trim()) return users;
@@ -129,17 +177,35 @@ export default function UsersManagementPage() {
       usersApi.create({
         name: newName,
         email: newEmail,
-        password: newPassword,
+        password: newPassword || undefined,
         role: newRole,
-        department: newDepartment,
+        department:
+          newRole === "ROLE_GESTOR"
+            ? newDepartment || "Qualidade & Monitoria"
+            : newDepartment,
+        allowedSectors:
+          newRole === "ROLE_GESTOR" && newManagerAllowedSectors.length > 0
+            ? newManagerAllowedSectors
+            : undefined,
       }),
-    onSuccess: () => {
+    onSuccess: (created) => {
       setFeedbackError(null);
+      setFeedbackSuccess(
+        `Colaborador ${created.name} (${
+          created.role === "ROLE_ADMIN"
+            ? "Administrador"
+            : created.role === "ROLE_GESTOR"
+            ? "Gestor"
+            : "Analista"
+        }) cadastrado com sucesso!`
+      );
       setShowCreateModal(false);
       setNewName("");
       setNewEmail("");
+      setNewPassword("");
       queryClient.invalidateQueries({ queryKey: ["users-management"] });
       queryClient.invalidateQueries({ queryKey: ["analysts-sidebar-list"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
     },
     onError: (err) => setFeedbackError(extractErrorMessage(err)),
   });
@@ -391,7 +457,7 @@ export default function UsersManagementPage() {
 
             <button
               type="button"
-              onClick={() => setShowCreateModal(true)}
+              onClick={openCreateUserModal}
               className="h-8 px-3.5 rounded-md bg-zinc-100 hover:bg-zinc-200 active:scale-[0.98] text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-all shrink-0"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -746,11 +812,20 @@ export default function UsersManagementPage() {
                     </label>
                     <select
                       value={newRole}
-                      onChange={(e) => setNewRole(e.target.value as Role)}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as Role;
+                        setNewRole(nextRole);
+                        if (
+                          nextRole === "ROLE_GESTOR" &&
+                          newManagerAllowedSectors.length === 0
+                        ) {
+                          setNewManagerAllowedSectors(creatableSectors);
+                        }
+                      }}
                       className="w-full h-9 px-3 rounded-md border border-zinc-800 bg-[#09090b] text-xs text-zinc-100 focus:outline-none focus:border-zinc-600"
                     >
                       <option value="ROLE_ANALISTA">Analista</option>
-                      {isAdmin && <option value="ROLE_GESTOR">Gestor</option>}
+                      {isGestor && <option value="ROLE_GESTOR">Gestor</option>}
                       {isAdmin && (
                         <option value="ROLE_ADMIN">Administrador</option>
                       )}
@@ -758,31 +833,83 @@ export default function UsersManagementPage() {
                   </div>
                   <div>
                     <label className="block text-xs text-zinc-400 mb-1">
-                      Setor *
+                      Setor Principal *
                     </label>
                     <select
                       value={newDepartment}
                       onChange={(e) => setNewDepartment(e.target.value)}
                       className="w-full h-9 px-3 rounded-md border border-zinc-800 bg-[#09090b] text-xs text-zinc-100 focus:outline-none focus:border-zinc-600"
                     >
-                      {sectors.map((s) => (
-                        <option key={s.id} value={s.name}>
-                          {s.name}
+                      {newRole === "ROLE_GESTOR" && (
+                        <option value="Qualidade & Monitoria">
+                          Qualidade & Monitoria
+                        </option>
+                      )}
+                      {creatableSectors.map((sectorName) => (
+                        <option key={sectorName} value={sectorName}>
+                          {sectorName}
                         </option>
                       ))}
                     </select>
                   </div>
                 </div>
+
+                {newRole === "ROLE_GESTOR" && creatableSectors.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs text-zinc-400">
+                      Setores Autorizados para este Gestor
+                    </label>
+                    <div className="flex flex-wrap gap-1.5 p-2.5 rounded-md border border-zinc-800 bg-[#09090b]">
+                      {creatableSectors.map((secName) => {
+                        const checked =
+                          newManagerAllowedSectors.includes(secName);
+                        return (
+                          <button
+                            key={secName}
+                            type="button"
+                            onClick={() => toggleNewManagerSector(secName)}
+                            className={`px-2.5 py-1 rounded text-[11px] font-mono border transition-colors ${
+                              checked
+                                ? "bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold"
+                                : "bg-[#141418] text-zinc-400 border-zinc-800 hover:text-zinc-200"
+                            }`}
+                          >
+                            {secName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">
-                    Senha Inicial *
+                    Senha Inicial (opcional — vazio usa padrão de 1º acesso)
                   </label>
-                  <input
-                    type="text"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full h-9 px-3 rounded-md border border-zinc-800 bg-[#09090b] text-xs font-mono text-zinc-100 focus:outline-none focus:border-zinc-600"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showCreatePassword ? "text" : "password"}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Deixe vazio para senha de 1º acesso"
+                      className="w-full h-9 pl-3 pr-9 rounded-md border border-zinc-800 bg-[#09090b] text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-600"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={
+                        showCreatePassword ? "Ocultar senha" : "Ver senha"
+                      }
+                      onClick={() => setShowCreatePassword((v) => !v)}
+                      className="absolute right-2.5 top-2 text-zinc-400 hover:text-zinc-100 transition-colors"
+                    >
+                      {showCreatePassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 

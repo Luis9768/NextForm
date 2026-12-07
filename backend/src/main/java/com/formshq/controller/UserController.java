@@ -50,7 +50,7 @@ public class UserController {
 
     @PostMapping
     @PreAuthorize("hasAuthority('ROLE_GESTOR')")
-    @Operation(summary = "Cadastra um novo Analista (Gestor/Admin) ou Gestor/Administrador (exclusivo Admin)")
+    @Operation(summary = "Cadastra um novo Analista ou Gestor (Gestor/Admin) ou Administrador (exclusivo Admin)")
     public ResponseEntity<UserSummaryDto> createUser(
             @Valid @RequestBody CreateUserRequest request,
             @AuthenticationPrincipal UserPrincipal currentUser

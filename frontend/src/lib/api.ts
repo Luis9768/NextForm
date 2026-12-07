@@ -111,12 +111,17 @@ export const authApi = {
 export const dashboardApi = {
   getSummary: async (params?: {
     sector?: string;
+    sectors?: string[];
     analystId?: string;
     startDate?: string;
     endDate?: string;
   }): Promise<DashboardSummary> => {
     const cleanParams: Record<string, string> = {};
-    if (params?.sector) cleanParams.sector = params.sector;
+    if (params?.sectors && params.sectors.length > 0) {
+      cleanParams.sector = params.sectors.join(",");
+    } else if (params?.sector) {
+      cleanParams.sector = params.sector;
+    }
     if (params?.analystId) cleanParams.analystId = params.analystId;
     if (params?.startDate) cleanParams.startDate = params.startDate;
     if (params?.endDate) cleanParams.endDate = params.endDate;
@@ -545,6 +550,7 @@ export const usersApi = {
     password?: string;
     role: Role;
     department: string;
+    allowedSectors?: string[];
   }): Promise<UserSummary> => {
     const { data } = await api.post<UserSummary>("/users", payload);
     return data;

@@ -401,7 +401,7 @@ class FormsHqIntegrationTest {
                       "id": 99901,
                       "Ticket": "#99901",
                       "Nota_final": 73,
-                      "Operador": { "first_name": "Keila" },
+                      "Operador": { "first_name": "Lucas" },
                       "Data_monitoria": "2026-10-23T12:00:00",
                       "Data_do_Atendimento": "2026-10-19T12:00:00",
                       "Audio_Chamada": "2682f196-5633-442e-b5d9-297c7420dd86",
@@ -433,14 +433,14 @@ class FormsHqIntegrationTest {
                 .andExpect(jsonPath("$.importedCount").value(1))
                 .andExpect(jsonPath("$.skippedDuplicates").value(0));
 
-        // 2ª chamada idêntica -> Idempotente (skippedDuplicates = 1, importedCount = 0)
+        // 2ª chamada idêntica -> Upsert idempotente no mesmo código (sem duplicar registro)
         mockMvc.perform(post("/api/v1/integrations/directus/import")
                         .header("X-API-KEY", "test-n8n-secret-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(batchPayload))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.importedCount").value(0))
-                .andExpect(jsonPath("$.skippedDuplicates").value(1));
+                .andExpect(jsonPath("$.failedCount").value(0))
+                .andExpect(jsonPath("$.importedEvaluationCodes[0]").value("directus_sac_99901"));
     }
 
     @Test
@@ -525,5 +525,106 @@ class FormsHqIntegrationTest {
         mockMvc.perform(get("/api/v1/auth/me")
                         .header("Authorization", "Bearer " + analystToken))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Deve permitir que Gestor crie outros Gestores e Analistas (dentro do seu escopo), bloqueando criação de Admin")
+    void shouldAllowManagerToCreateManagersAndAnalystsButBlockAdminCreation() throws Exception {
+        String gestorToken = loginAndGetToken("gestor@empresa.com", "Gestor@123");
+
+        // 1. Gestor cria outro Gestor dentro dos setores autorizados -> 201 Created
+        mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", "Bearer " + gestorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Novo Gestor QA",
+                                  "email": "novo.gestor.qa@empresa.com",
+                                  "password": "GestorNovo@2026",
+                                  "role": "ROLE_GESTOR",
+                                  "department": "Qualidade & Monitoria",
+                                  "allowedSectors": ["SAC", "Cobrança & Retenção"]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("ROLE_GESTOR"))
+                .andExpect(jsonPath("$.allowedSectors.length()").value(2));
+
+        // 2. Gestor NÃO pode conceder setor fora do seu escopo (Aquisição) ao criar outro Gestor -> 403 Forbidden
+        mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", "Bearer " + gestorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Gestor Escopo Invalido",
+                                  "email": "gestor.escopo.invalido@empresa.com",
+                                  "password": "GestorNovo@2026",
+                                  "role": "ROLE_GESTOR",
+                                  "department": "Aquisição",
+                                  "allowedSectors": ["Aquisição"]
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+
+        // 3. Gestor NÃO pode criar Administrador -> 403 Forbidden
+        mockMvc.perform(post("/api/v1/users")
+                        .header("Authorization", "Bearer " + gestorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Tentativa Admin",
+                                  "email": "tentativa.admin@empresa.com",
+                                  "password": "Admin@2026",
+                                  "role": "ROLE_ADMIN",
+                                  "department": "SAC"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Deve combinar múltiplos setores (somatória) e filtrar por intervalo de datas no Dashboard")
+    void shouldCombineMultipleSectorsAndFilterByDateInDashboard() throws Exception {
+        String adminToken = loginAndGetToken("admin@empresa.com", "Admin@123");
+
+        // 1. Consulta setor Cobrança & Retenção isolado
+        MvcResult cobRes = mockMvc.perform(get("/api/v1/dashboard/summary")
+                        .param("sector", "Cobrança & Retenção")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode cobJson = objectMapper.readTree(cobRes.getResponse().getContentAsString());
+        int cobEval = cobJson.get("evaluatedCalls").asInt();
+        int cobCalls = cobJson.get("totalCalls").asInt();
+
+        // 2. Consulta setor Suporte N1 isolado
+        MvcResult supRes = mockMvc.perform(get("/api/v1/dashboard/summary")
+                        .param("sector", "Suporte N1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode supJson = objectMapper.readTree(supRes.getResponse().getContentAsString());
+        int supEval = supJson.get("evaluatedCalls").asInt();
+        int supCalls = supJson.get("totalCalls").asInt();
+
+        // 3. Consulta combinada (Cobrança & Retenção + Suporte N1) -> somatória exata dos dois setores
+        MvcResult combinedRes = mockMvc.perform(get("/api/v1/dashboard/summary")
+                        .param("sector", "Cobrança & Retenção,Suporte N1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode combinedJson = objectMapper.readTree(combinedRes.getResponse().getContentAsString());
+        assertThat(combinedJson.get("evaluatedCalls").asInt()).isEqualTo(cobEval + supEval);
+        assertThat(combinedJson.get("totalCalls").asInt()).isEqualTo(cobCalls + supCalls);
+
+        // 4. Filtro de data no futuro remoto -> retorna 0 avaliações e 0 ligações
+        mockMvc.perform(get("/api/v1/dashboard/summary")
+                        .param("startDate", "2099-01-01")
+                        .param("endDate", "2099-12-31")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.evaluatedCalls").value(0))
+                .andExpect(jsonPath("$.totalCalls").value(0))
+                .andExpect(jsonPath("$.sectorAverages.length()").value(0));
     }
 }

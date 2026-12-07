@@ -41,14 +41,10 @@ public class DashboardService {
 
     @Transactional(readOnly = true)
     public DashboardSummaryResponse getSummary(UserPrincipal currentUser) {
-        return getSummary(currentUser, null, null, null, null);
+        return getSummary(currentUser, DashboardFilter.empty());
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(
-            value = CacheConfig.CACHE_DASHBOARD,
-            key = "#currentUser.id + ':' + (#sectorFilter ?: 'ALL') + ':' + (#analystIdFilter ?: 'ALL') + ':' + (#startDate ?: '') + ':' + (#endDate ?: '')"
-    )
     public DashboardSummaryResponse getSummary(
             UserPrincipal currentUser,
             String sectorFilter,
@@ -56,6 +52,20 @@ public class DashboardService {
             LocalDate startDate,
             LocalDate endDate
     ) {
+        return getSummary(currentUser, DashboardFilter.of(sectorFilter, null, analystIdFilter, startDate, endDate));
+    }
+
+    @Transactional(readOnly = true)
+    @Cacheable(
+            value = CacheConfig.CACHE_DASHBOARD,
+            key = "#filter.cacheKey(#currentUser.id)"
+    )
+    public DashboardSummaryResponse getSummary(
+            UserPrincipal currentUser,
+            DashboardFilter filter
+    ) {
+        DashboardFilter effectiveFilter = filter != null ? filter : DashboardFilter.empty();
+
         List<CallRecord> calls;
         List<Evaluation> evaluations;
         List<User> analysts;
@@ -86,37 +96,53 @@ public class DashboardService {
             }
         }
 
+        // 1. Aplica filtro de período (startDate..endDate) a avaliações E ligações antes de calcular médias por setor
+        if (effectiveFilter.hasDateFilter()) {
+            evaluations = evaluations.stream()
+                    .filter(e -> effectiveFilter.matchesDate(e.getEvaluatedAt()))
+                    .toList();
+
+            Set<UUID> matchingEvaluatedCallIds = evaluations.stream()
+                    .map(e -> e.getCallRecord() != null ? e.getCallRecord().getId() : null)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+
+            calls = calls.stream()
+                    .filter(c -> matchingEvaluatedCallIds.contains(c.getId())
+                            || (c.getEvaluation() == null && effectiveFilter.matchesDate(c.getCallDate())))
+                    .toList();
+        }
+
+        // Médias individuais por setor refletem o período selecionado e permanecem visíveis para combinação multi-setor
         List<SectorPerformanceDto> sectorAverages = buildSectorAverages(evaluations);
 
-        if (sectorFilter != null && !sectorFilter.isBlank() && !currentUser.isAnalista()) {
-            String sec = sectorFilter.trim().toLowerCase();
+        // 2. Aplica filtro de setor único ou combinado (ex: SAC + Cobrança & Retenção)
+        if (effectiveFilter.hasSectorFilter() && !currentUser.isAnalista()) {
             analysts = analysts.stream()
-                    .filter(a -> a.getDepartment() != null && a.getDepartment().trim().equalsIgnoreCase(sec))
+                    .filter(a -> effectiveFilter.matchesSector(a.getDepartment()))
                     .toList();
             evaluations = evaluations.stream()
-                    .filter(e -> sectorScopePolicy.resolveEvaluationSector(e).equalsIgnoreCase(sec))
+                    .filter(e -> effectiveFilter.matchesSector(sectorScopePolicy.resolveEvaluationSector(e)))
                     .toList();
             calls = calls.stream()
-                    .filter(c -> c.getAnalyst() != null && c.getAnalyst().getDepartment() != null
-                            && c.getAnalyst().getDepartment().trim().equalsIgnoreCase(sec))
+                    .filter(c -> {
+                        if (c.getEvaluation() != null) {
+                            return effectiveFilter.matchesSector(sectorScopePolicy.resolveEvaluationSector(c.getEvaluation()));
+                        }
+                        return c.getAnalyst() != null && effectiveFilter.matchesSector(c.getAnalyst().getDepartment());
+                    })
                     .toList();
         }
 
-        if (analystIdFilter != null && !currentUser.isAnalista()) {
-            analysts = analysts.stream().filter(a -> a.getId().equals(analystIdFilter)).toList();
-            evaluations = evaluations.stream().filter(e -> e.getAnalyst().getId().equals(analystIdFilter)).toList();
-            calls = calls.stream().filter(c -> c.getAnalyst().getId().equals(analystIdFilter)).toList();
-        }
-
-        if (startDate != null) {
+        // 3. Aplica filtro por analista específico
+        if (effectiveFilter.analystId() != null && !currentUser.isAnalista()) {
+            UUID targetAnalystId = effectiveFilter.analystId();
+            analysts = analysts.stream().filter(a -> a.getId().equals(targetAnalystId)).toList();
             evaluations = evaluations.stream()
-                    .filter(e -> e.getEvaluatedAt() != null && !e.getEvaluatedAt().toLocalDate().isBefore(startDate))
+                    .filter(e -> e.getAnalyst() != null && e.getAnalyst().getId().equals(targetAnalystId))
                     .toList();
-        }
-
-        if (endDate != null) {
-            evaluations = evaluations.stream()
-                    .filter(e -> e.getEvaluatedAt() != null && !e.getEvaluatedAt().toLocalDate().isAfter(endDate))
+            calls = calls.stream()
+                    .filter(c -> c.getAnalyst() != null && c.getAnalyst().getId().equals(targetAnalystId))
                     .toList();
         }
 
@@ -153,8 +179,10 @@ public class DashboardService {
         }
 
         Map<UUID, List<CallRecord>> callsByAnalyst = calls.stream()
+                .filter(c -> c.getAnalyst() != null)
                 .collect(Collectors.groupingBy(c -> c.getAnalyst().getId()));
         Map<UUID, List<Evaluation>> evalsByAnalyst = evaluations.stream()
+                .filter(e -> e.getAnalyst() != null)
                 .collect(Collectors.groupingBy(e -> e.getAnalyst().getId()));
 
         List<AnalystPerformanceDto> ranking = new ArrayList<>();
@@ -199,11 +227,7 @@ public class DashboardService {
                 .findFirst()
                 .orElse(ranking.isEmpty() ? null : ranking.get(0));
 
-        boolean isUnfilteredGlobalScope = currentUser.isAdmin()
-                && (sectorFilter == null || sectorFilter.isBlank())
-                && analystIdFilter == null
-                && startDate == null
-                && endDate == null;
+        boolean isUnfilteredGlobalScope = currentUser.isAdmin() && effectiveFilter.isUnfiltered();
 
         List<ScoreTimelinePointDto> scoreTimeline = buildTimeline(evaluations);
         List<CriteriaPerformanceDto> criteriaComparison = buildCriteriaComparisonFast(evaluations, isUnfilteredGlobalScope);
@@ -272,14 +296,41 @@ public class DashboardService {
             rows = evaluationRepository.aggregateAllCriteriaPerformance();
         } else {
             List<UUID> targetIds = evaluations.stream()
-                    .limit(200)
                     .map(Evaluation::getId)
                     .filter(Objects::nonNull)
                     .toList();
             if (targetIds.isEmpty()) {
                 return List.of();
             }
-            rows = evaluationRepository.aggregateCriteriaPerformanceByEvaluationIds(targetIds);
+            if (targetIds.size() <= 500) {
+                rows = evaluationRepository.aggregateCriteriaPerformanceByEvaluationIds(targetIds);
+            } else {
+                Map<String, long[]> totalsByCategory = new LinkedHashMap<>();
+                Map<String, String> sampleLabelByCategory = new HashMap<>();
+                for (int i = 0; i < targetIds.size(); i += 500) {
+                    List<UUID> chunk = targetIds.subList(i, Math.min(i + 500, targetIds.size()));
+                    for (Object[] r : evaluationRepository.aggregateCriteriaPerformanceByEvaluationIds(chunk)) {
+                        if (r == null || r.length < 4) continue;
+                        String cat = r[0] != null ? r[0].toString() : "Geral";
+                        String sample = r[1] != null ? r[1].toString() : cat;
+                        long tot = r[2] instanceof Number n ? n.longValue() : 0L;
+                        long comp = r[3] instanceof Number n ? n.longValue() : 0L;
+                        sampleLabelByCategory.putIfAbsent(cat, sample);
+                        long[] acc = totalsByCategory.computeIfAbsent(cat, k -> new long[2]);
+                        acc[0] += tot;
+                        acc[1] += comp;
+                    }
+                }
+                rows = new ArrayList<>();
+                for (Map.Entry<String, long[]> entry : totalsByCategory.entrySet()) {
+                    rows.add(new Object[]{
+                            entry.getKey(),
+                            sampleLabelByCategory.getOrDefault(entry.getKey(), entry.getKey()),
+                            entry.getValue()[0],
+                            entry.getValue()[1]
+                    });
+                }
+            }
         }
 
         List<CriteriaPerformanceDto> list = new ArrayList<>();

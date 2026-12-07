@@ -5,6 +5,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+import java.util.List;
+
 public record CreateUserRequest(
         @NotBlank(message = "O nome é obrigatório")
         String name,
@@ -18,5 +20,11 @@ public record CreateUserRequest(
         @NotNull(message = "O perfil (role) é obrigatório")
         Role role,
 
-        String department
-) {}
+        String department,
+
+        List<String> allowedSectors
+) {
+    public CreateUserRequest(String name, String email, String password, Role role, String department) {
+        this(name, email, password, role, department, null);
+    }
+}

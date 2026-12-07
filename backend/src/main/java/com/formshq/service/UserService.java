@@ -127,13 +127,36 @@ public class UserService {
     public UserSummaryDto createUser(CreateUserRequest request, UserPrincipal caller) {
         String targetDept = request.department() != null && !request.department().isBlank()
                 ? request.department().trim()
-                : "SAC";
+                : (request.role() == Role.ROLE_GESTOR ? "Qualidade & Monitoria" : "SAC");
+
+        List<String> requestedAllowedSectors = request.allowedSectors() == null
+                ? List.of()
+                : request.allowedSectors().stream()
+                        .filter(s -> s != null && !s.isBlank())
+                        .map(String::trim)
+                        .distinct()
+                        .toList();
+
+        User callerEntity = caller != null
+                ? userRepository.findById(caller.getId()).orElse(null)
+                : null;
 
         if (caller != null && caller.getRole() != Role.ROLE_ADMIN) {
-            if (request.role() != Role.ROLE_ANALISTA) {
-                throw new AccessDeniedException("Apenas o Administrador pode criar usuários com perfil de Gestor ou Administrador.");
+            // Gestor pode criar outros Gestores e Analistas, mas NUNCA Administradores
+            if (request.role() == Role.ROLE_ADMIN) {
+                throw new AccessDeniedException("Apenas o Administrador pode criar usuários com perfil de Administrador.");
             }
-            sectorScopePolicy.assertCallerCanAccessSector(caller, targetDept);
+            if (request.role() == Role.ROLE_ANALISTA) {
+                sectorScopePolicy.assertCallerCanAccessSector(caller, targetDept);
+            } else if (request.role() == Role.ROLE_GESTOR) {
+                if (!requestedAllowedSectors.isEmpty()) {
+                    for (String sec : requestedAllowedSectors) {
+                        sectorScopePolicy.assertCallerCanAccessSector(caller, sec);
+                    }
+                } else {
+                    sectorScopePolicy.assertCallerCanAccessSector(caller, targetDept);
+                }
+            }
         }
 
         String normalizedEmail = request.email().trim().toLowerCase();
@@ -143,11 +166,26 @@ public class UserService {
 
         User defaultManager = null;
         if (request.role() == Role.ROLE_ANALISTA) {
-            List<User> gestores = userRepository.findByRoleOrderByNameAsc(Role.ROLE_GESTOR);
-            if (!gestores.isEmpty()) {
-                defaultManager = gestores.get(0);
+            if (callerEntity != null && callerEntity.getRole() == Role.ROLE_GESTOR) {
+                defaultManager = callerEntity;
+            } else {
+                List<User> gestores = userRepository.findByRoleOrderByNameAsc(Role.ROLE_GESTOR);
+                if (!gestores.isEmpty()) {
+                    defaultManager = gestores.stream()
+                            .filter(g -> sectorScopePolicy.isSectorAllowed(sectorScopePolicy.extractAllowedSectors(g), targetDept))
+                            .findFirst()
+                            .orElse(gestores.get(0));
+                }
             }
         }
+
+        String resolvedAllowedSectors = resolveAllowedSectorsForNewUser(
+                request.role(),
+                targetDept,
+                requestedAllowedSectors,
+                caller,
+                callerEntity
+        );
 
         boolean usingFirstAccessDefault = request.password() == null || request.password().isBlank();
         String rawPassword = usingFirstAccessDefault ? resolveFirstAccessPassword() : request.password().trim();
@@ -159,7 +197,7 @@ public class UserService {
                 .role(request.role())
                 .department(targetDept)
                 .manager(defaultManager)
-                .allowedSectors(request.role() == Role.ROLE_GESTOR ? "SAC,Cobrança & Retenção,Aquisição" : null)
+                .allowedSectors(resolvedAllowedSectors)
                 .active(true)
                 .mustChangePassword(true)
                 .build();
@@ -169,6 +207,27 @@ public class UserService {
             DirectusEvaluationSyncService.registerCustomAnalystEmail(saved.getEmail());
         }
         return UserSummaryDto.fromEntity(saved);
+    }
+
+    private String resolveAllowedSectorsForNewUser(
+            Role newRole,
+            String targetDept,
+            List<String> requestedAllowedSectors,
+            UserPrincipal caller,
+            User callerEntity
+    ) {
+        if (newRole != Role.ROLE_GESTOR) {
+            return null;
+        }
+        if (!requestedAllowedSectors.isEmpty()) {
+            return String.join(",", requestedAllowedSectors);
+        }
+        // Quando um Gestor cria outro Gestor sem informar escopo explícito, herda no máximo o próprio escopo autorizado
+        if (caller != null && caller.getRole() == Role.ROLE_GESTOR && callerEntity != null
+                && callerEntity.getAllowedSectors() != null && !callerEntity.getAllowedSectors().isBlank()) {
+            return callerEntity.getAllowedSectors().trim();
+        }
+        return "SAC,Cobrança & Retenção,Aquisição";
     }
 
     @Transactional

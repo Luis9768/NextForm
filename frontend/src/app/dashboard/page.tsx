@@ -1,15 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity,
   AlertTriangle,
   ArrowUpRight,
   BarChart3,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Eye,
@@ -19,8 +19,6 @@ import {
   PhoneCall,
   Search,
   ShieldAlert,
-  SlidersHorizontal,
-  Users,
   X,
   XCircle,
 } from "lucide-react";
@@ -33,9 +31,29 @@ import {
 import { EditEvaluationScoreModal } from "@/components/evaluations/EditEvaluationScoreModal";
 import { TablePagination } from "@/components/ui/TablePagination";
 import { useAuth } from "@/context/AuthContext";
-import { dashboardApi } from "@/lib/api";
+import { dashboardApi, sectorsApi } from "@/lib/api";
 import { formatDateTime, getEvaluationStatusBadge } from "@/lib/utils";
 import { Evaluation } from "@/types";
+
+function formatLocalIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+const BR_SHORT_DATE_FMT = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "2-digit",
+});
+
+function formatBrShortDate(isoDate: string): string {
+  if (!isoDate || !isoDate.includes("-")) return isoDate;
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  return BR_SHORT_DATE_FMT.format(new Date(y, m - 1, d));
+}
 
 /**
  * Gera um caminho SVG suave (Catmull-Rom / Cubic Bezier) para gráficos estilo Shadcn UI
@@ -77,7 +95,7 @@ function buildSmoothSvgPath(
 }
 
 export default function DashboardPage() {
-  const { user, isGestor } = useAuth();
+  const { user, isAdmin, isGestor } = useAuth();
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
   const [selectedEvaluationModal, setSelectedEvaluationModal] =
@@ -93,8 +111,18 @@ export default function DashboardPage() {
   const [chartView, setChartView] = useState<"area" | "sectors" | "criteria">(
     "area"
   );
-  const [sectorFilter, setSectorFilter] = useState("");
+  const [selectedSectors, setSelectedSectors] = useState<string[]>([]);
+  const [openFilterMenu, setOpenFilterMenu] = useState<
+    null | "sectors" | "analyst" | "date"
+  >(null);
+  const filterToolbarRef = useRef<HTMLDivElement | null>(null);
+  const [analystSearchQuery, setAnalystSearchQuery] = useState("");
   const [analystIdFilter, setAnalystIdFilter] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [selectedDatePreset, setSelectedDatePreset] = useState<
+    "ALL" | "TODAY" | "7D" | "30D" | "MONTH" | "LAST_MONTH" | "CUSTOM"
+  >("ALL");
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "APROVADO" | "REPROVADO" | "ZERADO_ERRO_GRAVE"
   >("ALL");
@@ -104,20 +132,200 @@ export default function DashboardPage() {
   const [rankingPage, setRankingPage] = useState(1);
   const [rankingPageSize, setRankingPageSize] = useState(15);
 
+  useEffect(() => {
+    if (!openFilterMenu) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        filterToolbarRef.current &&
+        !filterToolbarRef.current.contains(event.target as Node)
+      ) {
+        setOpenFilterMenu(null);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenFilterMenu(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [openFilterMenu]);
+
+  const normalizedSectorsKey = useMemo(
+    () =>
+      [...selectedSectors]
+        .map((s) => s.trim())
+        .sort((a, b) => a.localeCompare(b, "pt-BR"))
+        .join(","),
+    [selectedSectors]
+  );
+
+  const { data: configuredSectors = [] } = useQuery({
+    queryKey: ["sectors-active-dashboard"],
+    queryFn: () => sectorsApi.list(true),
+    enabled: !!user && isGestor,
+    staleTime: 1000 * 60 * 10,
+  });
+
   const { data: summary, isLoading } = useQuery({
     queryKey: [
       "dashboard-summary",
       user?.id,
-      sectorFilter,
+      normalizedSectorsKey,
       analystIdFilter,
+      startDate,
+      endDate,
     ],
     queryFn: () =>
       dashboardApi.getSummary({
-        sector: sectorFilter || undefined,
+        sectors: selectedSectors.length > 0 ? selectedSectors : undefined,
         analystId: analystIdFilter || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
       }),
     enabled: !!user,
   });
+
+  const availableSectors = useMemo(() => {
+    const map = new Map<string, string>();
+    const addCandidate = (name?: string | null) => {
+      const clean = (name || "").trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+
+    if (configuredSectors.length > 0) {
+      configuredSectors.forEach((s) => addCandidate(s.name));
+    } else {
+      ["SAC", "Cobrança & Retenção", "Aquisição"].forEach(addCandidate);
+    }
+    (summary?.sectorAverages ?? []).forEach((s) => addCandidate(s.sector));
+
+    const list = Array.from(map.values());
+    if (!isAdmin && isGestor && user?.allowedSectors && user.allowedSectors.length > 0) {
+      const allowedLower = new Set(
+        user.allowedSectors.map((s) => s.trim().toLowerCase())
+      );
+      const scoped = list.filter((name) => allowedLower.has(name.toLowerCase()));
+      return scoped.length > 0 ? scoped : user.allowedSectors;
+    }
+    return list;
+  }, [configuredSectors, summary?.sectorAverages, isAdmin, isGestor, user?.allowedSectors]);
+
+  const sectorStatsByKey = useMemo(() => {
+    const m = new Map<
+      string,
+      { evaluationsCount: number; averageScore: number; approvalRate: number }
+    >();
+    (summary?.sectorAverages ?? []).forEach((s) => {
+      m.set(s.sector.trim().toLowerCase(), {
+        evaluationsCount: s.evaluationsCount,
+        averageScore: Number(s.averageScore),
+        approvalRate: Number(s.approvalRatePercentage),
+      });
+    });
+    return m;
+  }, [summary?.sectorAverages]);
+
+  const toggleSectorSelection = (sectorName: string) => {
+    setEvalPage(1);
+    setRankingPage(1);
+    setAnalystIdFilter("");
+    setSelectedSectors((prev) => {
+      const exists = prev.some(
+        (s) => s.toLowerCase() === sectorName.toLowerCase()
+      );
+      if (exists) {
+        return prev.filter((s) => s.toLowerCase() !== sectorName.toLowerCase());
+      }
+      return [...prev, sectorName];
+    });
+  };
+
+  const applyDatePreset = (
+    preset: "ALL" | "TODAY" | "7D" | "30D" | "MONTH" | "LAST_MONTH"
+  ) => {
+    setEvalPage(1);
+    setRankingPage(1);
+    setSelectedDatePreset(preset);
+    if (preset === "ALL") {
+      setStartDate("");
+      setEndDate("");
+      return;
+    }
+    const today = new Date();
+    const endIso = formatLocalIsoDate(today);
+    if (preset === "TODAY") {
+      setStartDate(endIso);
+      setEndDate(endIso);
+      return;
+    }
+    if (preset === "7D") {
+      const from = new Date(today);
+      from.setDate(today.getDate() - 6);
+      setStartDate(formatLocalIsoDate(from));
+      setEndDate(endIso);
+      return;
+    }
+    if (preset === "30D") {
+      const from = new Date(today);
+      from.setDate(today.getDate() - 29);
+      setStartDate(formatLocalIsoDate(from));
+      setEndDate(endIso);
+      return;
+    }
+    if (preset === "LAST_MONTH") {
+      const firstPrev = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      const lastPrev = new Date(today.getFullYear(), today.getMonth(), 0);
+      setStartDate(formatLocalIsoDate(firstPrev));
+      setEndDate(formatLocalIsoDate(lastPrev));
+      return;
+    }
+    const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const lastDayOfMonth = new Date(
+      today.getFullYear(),
+      today.getMonth() + 1,
+      0
+    );
+    setStartDate(formatLocalIsoDate(firstDayOfMonth));
+    setEndDate(formatLocalIsoDate(lastDayOfMonth));
+  };
+
+  const activeDatePreset = !startDate && !endDate ? "ALL" : selectedDatePreset;
+
+  const activeSectorLabel = useMemo(() => {
+    if (selectedSectors.length === 0) return "Setores";
+    if (selectedSectors.length === 1) return selectedSectors[0];
+    if (selectedSectors.length === 2)
+      return `${selectedSectors[0]} + ${selectedSectors[1]}`;
+    return `${selectedSectors[0]} + ${selectedSectors.length - 1}`;
+  }, [selectedSectors]);
+
+  const activeDateLabel = useMemo(() => {
+    if (activeDatePreset === "ALL") return "Todo o período";
+    if (activeDatePreset === "TODAY") return "Hoje";
+    if (activeDatePreset === "7D") return "Últimos 7 dias";
+    if (activeDatePreset === "30D") return "Últimos 30 dias";
+    if (activeDatePreset === "MONTH") return "Este mês";
+    if (activeDatePreset === "LAST_MONTH") return "Mês passado";
+    if (startDate && endDate) {
+      return `${formatBrShortDate(startDate)} – ${formatBrShortDate(endDate)}`;
+    }
+    if (startDate) return `A partir de ${formatBrShortDate(startDate)}`;
+    return `Até ${formatBrShortDate(endDate)}`;
+  }, [activeDatePreset, startDate, endDate]);
+
+  const hasAnyActiveFilter =
+    selectedSectors.length > 0 ||
+    !!analystIdFilter ||
+    !!startDate ||
+    !!endDate ||
+    statusFilter !== "ALL";
 
   // Dados reais extraídos do sistema para alimentar os gráficos animados
   const avgScore = Number(summary?.averageScorePercentage ?? 0);
@@ -147,6 +355,24 @@ export default function DashboardPage() {
       a.analystName.localeCompare(b.analystName, "pt-BR")
     );
   }, [summary?.analystRanking]);
+
+  const filteredAnalystsMenu = useMemo(() => {
+    const q = analystSearchQuery.trim().toLowerCase();
+    if (!q) return sortedAnalystsDropdown;
+    return sortedAnalystsDropdown.filter(
+      (a) =>
+        a.analystName.toLowerCase().includes(q) ||
+        (a.department && a.department.toLowerCase().includes(q))
+    );
+  }, [sortedAnalystsDropdown, analystSearchQuery]);
+
+  const selectedAnalystLabel = useMemo(() => {
+    if (!analystIdFilter) return "Analistas";
+    const found = sortedAnalystsDropdown.find(
+      (a) => a.analystId === analystIdFilter
+    );
+    return found ? found.analystName : "Analista";
+  }, [analystIdFilter, sortedAnalystsDropdown]);
 
   // Pontos normalizados do gráfico principal (SVG 720x220)
   const mainChartData = useMemo(() => {
@@ -205,12 +431,13 @@ export default function DashboardPage() {
         label: pt.label,
         shortLabel: pt.label.slice(0, 6),
         analystName: `${pt.evaluationsCount} avaliação(ões)`,
-        sector: sectorFilter || "Geral",
+        sector:
+          selectedSectors.length > 0 ? selectedSectors.join(" + ") : "Geral",
         status: sc >= 75 ? "APROVADO" : "REPROVADO",
         dateLabel: pt.label,
       };
     });
-  }, [chronologicalEvaluations, summary?.scoreTimeline, sectorFilter]);
+  }, [chronologicalEvaluations, summary?.scoreTimeline, selectedSectors]);
 
   // Sparkline 1: Curva das notas reais (220x52)
   const sparklineScorePoints = useMemo(() => {
@@ -264,78 +491,649 @@ export default function DashboardPage() {
     <AppShell>
       <div className="space-y-6 pb-12">
         {/* ====================================================================
-            TOP BAR: FILTROS DINÂMICOS (ESTILO SHADCN DASHBOARD)
+            TOP BAR: BARRA ÚNICA MINIMALISTA DE FILTROS (SETORES + ANALISTA + PERÍODO)
            ==================================================================== */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-100">
-              <Activity className="h-4 w-4" />
+        <div className="space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-8 w-8 rounded-lg border border-zinc-800 bg-[#0b0b0d] flex items-center justify-center text-zinc-200 shrink-0">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M1.5 8.5H4.25L6.25 3.5L9.5 12.5L11.5 8.5H14.5"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-100 text-balance truncate">
+                {isGestor ? "Dashboard" : "Meu Desempenho"}
+              </h1>
             </div>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-zinc-100">
-              {isGestor ? "Dashboard" : "Meu Desempenho"}
-            </h1>
-          </div>
 
-          {isGestor && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-xs text-zinc-300">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500" />
-                <select
-                  value={sectorFilter}
-                  onChange={(e) => setSectorFilter(e.target.value)}
-                  aria-label="Filtrar por setor"
-                  className="bg-transparent text-xs text-zinc-100 focus:outline-none"
-                >
-                  <option value="" className="bg-[#0b0b0d]">
-                    Todos os Setores
-                  </option>
-                  <option value="SAC" className="bg-[#0b0b0d]">
-                    SAC
-                  </option>
-                  <option value="Cobrança & Retenção" className="bg-[#0b0b0d]">
-                    Cobrança & Retenção
-                  </option>
-                  <option value="Aquisição" className="bg-[#0b0b0d]">
-                    Aquisição
-                  </option>
-                </select>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-xs text-zinc-300">
-                <Users className="h-3.5 w-3.5 text-zinc-500" />
-                <select
-                  value={analystIdFilter}
-                  onChange={(e) => setAnalystIdFilter(e.target.value)}
-                  aria-label="Filtrar por analista"
-                  className="bg-transparent text-xs text-zinc-100 focus:outline-none"
-                >
-                  <option value="" className="bg-[#0b0b0d]">
-                    Todos os Analistas
-                  </option>
-                  {sortedAnalystsDropdown.map((a) => (
-                    <option
-                      key={a.analystId}
-                      value={a.analystId}
-                      className="bg-[#0b0b0d]"
+            {/* Barra Unificada de Filtros em 1 Linha (Estilo Minimalista Editorial) */}
+            <div
+              ref={filterToolbarRef}
+              className="flex items-center gap-2 flex-wrap sm:flex-nowrap"
+            >
+              <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-[#0b0b0d] divide-x divide-zinc-800/80">
+                {/* 1. Seletor Multi-Setor (Combinação / Somatória) */}
+                {isGestor && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenFilterMenu((prev) =>
+                          prev === "sectors" ? null : "sectors"
+                        )
+                      }
+                      aria-haspopup="listbox"
+                      aria-expanded={openFilterMenu === "sectors"}
+                      aria-label="Filtrar ou combinar setores"
+                      className={`inline-flex items-center gap-2 h-9 px-3 text-xs rounded-l-lg transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
+                        selectedSectors.length > 0 ||
+                        openFilterMenu === "sectors"
+                          ? "bg-zinc-900/90 text-zinc-100 font-medium"
+                          : "text-zinc-300 hover:bg-zinc-900/50 hover:text-zinc-100"
+                      }`}
                     >
-                      {a.analystName} ({a.department})
-                    </option>
-                  ))}
-                </select>
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                        className="text-zinc-400 shrink-0"
+                      >
+                        <path
+                          d="M2.5 4.5H13.5M4.5 8H11.5M6.5 11.5H9.5"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span className="max-w-[170px] truncate">
+                        {activeSectorLabel}
+                      </span>
+                      {selectedSectors.length >= 2 && (
+                        <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-950 font-mono text-[10px] font-semibold leading-none tabular-nums">
+                          {selectedSectors.length}
+                        </span>
+                      )}
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                        className={`text-zinc-500 shrink-0 transition-transform duration-150 ${
+                          openFilterMenu === "sectors" ? "rotate-180" : ""
+                        }`}
+                      >
+                        <path
+                          d="M4 6L8 10L12 6"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+
+                    <AnimatePresence>
+                      {openFilterMenu === "sectors" && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 3 }}
+                          transition={{ duration: 0.14 }}
+                          className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-72 rounded-lg border border-zinc-800 bg-[#0e0e11] shadow-[0_4px_20px_rgba(0,0,0,0.18)] z-40 overflow-hidden"
+                        >
+                          <div className="px-3.5 py-2.5 border-b border-zinc-800/80 bg-[#09090b] flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-zinc-100">
+                                Combinar Setores
+                              </p>
+                              <p className="text-[11px] text-zinc-500">
+                                Selecione 1 ou mais para somar os dados
+                              </p>
+                            </div>
+                            {selectedSectors.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedSectors([]);
+                                  setAnalystIdFilter("");
+                                  setEvalPage(1);
+                                  setRankingPage(1);
+                                }}
+                                className="text-[11px] font-mono text-zinc-400 hover:text-zinc-100 shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 rounded px-1"
+                              >
+                                Todos
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="p-1.5 space-y-0.5 max-h-60 overflow-y-auto overscroll-contain">
+                            {availableSectors.map((secName) => {
+                              const isChecked = selectedSectors.some(
+                                (s) => s.toLowerCase() === secName.toLowerCase()
+                              );
+                              const stats = sectorStatsByKey.get(
+                                secName.toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={secName}
+                                  type="button"
+                                  onClick={() => toggleSectorSelection(secName)}
+                                  className={`w-full px-2.5 py-2 rounded-md text-left flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
+                                    isChecked
+                                      ? "bg-zinc-900 text-zinc-100"
+                                      : "text-zinc-300 hover:bg-zinc-900/50 hover:text-zinc-100"
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <span
+                                      className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                        isChecked
+                                          ? "bg-zinc-100 border-zinc-100 text-zinc-950"
+                                          : "border-zinc-700 bg-[#09090b]"
+                                      }`}
+                                    >
+                                      {isChecked && (
+                                        <svg
+                                          width="10"
+                                          height="10"
+                                          viewBox="0 0 12 12"
+                                          fill="none"
+                                          aria-hidden="true"
+                                        >
+                                          <path
+                                            d="M2.5 6.2L4.8 8.5L9.5 3.5"
+                                            stroke="currentColor"
+                                            strokeWidth="1.8"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                          />
+                                        </svg>
+                                      )}
+                                    </span>
+                                    <span className="text-xs font-medium truncate">
+                                      {secName}
+                                    </span>
+                                  </span>
+                                  <span className="text-[11px] font-mono tabular-nums text-zinc-500 shrink-0">
+                                    {stats ? stats.evaluationsCount : 0}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {selectedSectors.length >= 2 && (
+                            <div className="px-3.5 py-2 border-t border-zinc-800/80 bg-[#09090b] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                              <span>Somatória ativa</span>
+                              <span className="font-semibold text-zinc-100 tabular-nums">
+                                {selectedSectors.length} setores
+                              </span>
+                            </div>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
+
+                {/* 2. Seletor de Analista (Custom Popover Uniforme com Busca) */}
+                {isGestor && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnalystSearchQuery("");
+                        setOpenFilterMenu((prev) =>
+                          prev === "analyst" ? null : "analyst"
+                        );
+                      }}
+                      aria-haspopup="listbox"
+                      aria-expanded={openFilterMenu === "analyst"}
+                      aria-label="Filtrar por analista"
+                      className={`inline-flex items-center gap-2 h-9 px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
+                        analystIdFilter || openFilterMenu === "analyst"
+                          ? "bg-zinc-900/90 text-zinc-100 font-medium"
+                          : "text-zinc-300 hover:bg-zinc-900/50 hover:text-zinc-100"
+                      }`}
+                    >
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                        className="text-zinc-400 shrink-0"
+                      >
+                        <circle
+                          cx="8"
+                          cy="5.25"
+                          r="2.75"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                        />
+                        <path
+                          d="M2.75 13.5C3.4 10.9 5.5 9.5 8 9.5C10.5 9.5 12.6 10.9 13.25 13.5"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span className="max-w-[140px] truncate">
+                        {selectedAnalystLabel}
+                      </span>
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                        className={`text-zinc-500 shrink-0 transition-transform duration-150 ${
+                          openFilterMenu === "analyst" ? "rotate-180" : ""
+                        }`}
+                      >
+                        <path
+                          d="M4 6L8 10L12 6"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+
+                    <AnimatePresence>
+                      {openFilterMenu === "analyst" && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 3 }}
+                          transition={{ duration: 0.14 }}
+                          className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-72 rounded-lg border border-zinc-800 bg-[#0e0e11] shadow-[0_4px_20px_rgba(0,0,0,0.18)] z-40 overflow-hidden"
+                        >
+                          <div className="p-2 border-b border-zinc-800/80 bg-[#09090b]">
+                            <input
+                              type="search"
+                              name="dashboardAnalystSearch"
+                              autoComplete="off"
+                              aria-label="Buscar analista"
+                              value={analystSearchQuery}
+                              onChange={(e) =>
+                                setAnalystSearchQuery(e.target.value)
+                              }
+                              placeholder="Buscar analista…"
+                              className="w-full h-8 px-2.5 rounded-md border border-zinc-800 bg-[#121215] text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+                            />
+                          </div>
+
+                          <div className="p-1.5 space-y-0.5 max-h-64 overflow-y-auto overscroll-contain">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAnalystIdFilter("");
+                                setEvalPage(1);
+                                setRankingPage(1);
+                                setOpenFilterMenu(null);
+                              }}
+                              className={`w-full px-2.5 py-2 rounded-md text-left text-xs flex items-center justify-between transition-colors ${
+                                !analystIdFilter
+                                  ? "bg-zinc-900 text-zinc-100 font-medium"
+                                  : "text-zinc-300 hover:bg-zinc-900/50 hover:text-zinc-100"
+                              }`}
+                            >
+                              <span>Todos os Analistas</span>
+                              {!analystIdFilter && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-zinc-100" />
+                              )}
+                            </button>
+
+                            {filteredAnalystsMenu.map((a) => {
+                              const active = analystIdFilter === a.analystId;
+                              return (
+                                <button
+                                  key={a.analystId}
+                                  type="button"
+                                  onClick={() => {
+                                    setAnalystIdFilter(a.analystId);
+                                    setEvalPage(1);
+                                    setRankingPage(1);
+                                    setOpenFilterMenu(null);
+                                  }}
+                                  className={`w-full px-2.5 py-2 rounded-md text-left flex items-center justify-between gap-2 transition-colors ${
+                                    active
+                                      ? "bg-zinc-900 text-zinc-100 font-medium"
+                                      : "text-zinc-300 hover:bg-zinc-900/50 hover:text-zinc-100"
+                                  }`}
+                                >
+                                  <span className="text-xs truncate">
+                                    {a.analystName}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                    {a.department}
+                                  </span>
+                                </button>
+                              );
+                            })}
+
+                            {filteredAnalystsMenu.length === 0 && (
+                              <p className="py-4 text-center text-xs text-zinc-500">
+                                Nenhum analista encontrado.
+                              </p>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
+
+                {/* 3. Seletor de Período / Data (Popover Editorial Limpo — Zero Clutter) */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenFilterMenu((prev) =>
+                        prev === "date" ? null : "date"
+                      )
+                    }
+                    aria-haspopup="dialog"
+                    aria-expanded={openFilterMenu === "date"}
+                    aria-label="Filtrar por período"
+                    className={`inline-flex items-center gap-2 h-9 px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
+                      isGestor ? "rounded-r-lg" : "rounded-lg"
+                    } ${
+                      startDate || endDate || openFilterMenu === "date"
+                        ? "bg-zinc-900/90 text-zinc-100 font-medium"
+                        : "text-zinc-300 hover:bg-zinc-900/50 hover:text-zinc-100"
+                    }`}
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      aria-hidden="true"
+                      className="text-zinc-400 shrink-0"
+                    >
+                      <rect
+                        x="2"
+                        y="3.25"
+                        width="12"
+                        height="10.75"
+                        rx="1.75"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                      />
+                      <path
+                        d="M5 1.75V4M11 1.75V4M2.25 6.5H13.75"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <span className="font-mono text-[11px] tabular-nums whitespace-nowrap">
+                      {activeDateLabel}
+                    </span>
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      aria-hidden="true"
+                      className={`text-zinc-500 shrink-0 transition-transform duration-150 ${
+                        openFilterMenu === "date" ? "rotate-180" : ""
+                      }`}
+                    >
+                      <path
+                        d="M4 6L8 10L12 6"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+
+                  <AnimatePresence>
+                    {openFilterMenu === "date" && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 3 }}
+                        transition={{ duration: 0.14 }}
+                        className="absolute right-0 mt-1.5 w-80 rounded-lg border border-zinc-800 bg-[#0e0e11] shadow-[0_4px_20px_rgba(0,0,0,0.18)] z-40 overflow-hidden"
+                      >
+                        <div className="px-3.5 py-2.5 border-b border-zinc-800/80 bg-[#09090b] flex items-center justify-between">
+                          <span className="text-xs font-semibold text-zinc-100">
+                            Período
+                          </span>
+                          {(startDate || endDate) && (
+                            <button
+                              type="button"
+                              onClick={() => applyDatePreset("ALL")}
+                              className="text-[11px] font-mono text-zinc-400 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 rounded px-1"
+                            >
+                              Redefinir
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Atalhos Rápidos */}
+                        <div className="p-2 grid grid-cols-2 gap-1 border-b border-zinc-800/80">
+                          {(
+                            [
+                              { key: "ALL", label: "Todo o período" },
+                              { key: "TODAY", label: "Hoje" },
+                              { key: "7D", label: "Últimos 7 dias" },
+                              { key: "30D", label: "Últimos 30 dias" },
+                              { key: "MONTH", label: "Este mês" },
+                              { key: "LAST_MONTH", label: "Mês passado" },
+                            ] as const
+                          ).map((preset) => {
+                            const active = activeDatePreset === preset.key;
+                            return (
+                              <button
+                                key={preset.key}
+                                type="button"
+                                onClick={() => {
+                                  applyDatePreset(preset.key);
+                                  setOpenFilterMenu(null);
+                                }}
+                                className={`h-8 px-2.5 rounded-md text-xs text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
+                                  active
+                                    ? "bg-zinc-100 text-zinc-950 font-semibold"
+                                    : "text-zinc-300 hover:bg-zinc-900/70 hover:text-zinc-100"
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Intervalo Personalizado */}
+                        <div className="p-3 space-y-2.5">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
+                            Intervalo personalizado
+                          </span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label
+                                htmlFor="dashboard-start-date"
+                                className="block text-[11px] text-zinc-400"
+                              >
+                                Data inicial
+                              </label>
+                              <input
+                                id="dashboard-start-date"
+                                name="startDate"
+                                type="date"
+                                autoComplete="off"
+                                value={startDate}
+                                onChange={(e) => {
+                                  setSelectedDatePreset("CUSTOM");
+                                  setStartDate(e.target.value);
+                                  setEvalPage(1);
+                                  setRankingPage(1);
+                                }}
+                                className="w-full h-8 px-2 rounded-md border border-zinc-800 bg-[#09090b] text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label
+                                htmlFor="dashboard-end-date"
+                                className="block text-[11px] text-zinc-400"
+                              >
+                                Data final
+                              </label>
+                              <input
+                                id="dashboard-end-date"
+                                name="endDate"
+                                type="date"
+                                autoComplete="off"
+                                value={endDate}
+                                onChange={(e) => {
+                                  setSelectedDatePreset("CUSTOM");
+                                  setEndDate(e.target.value);
+                                  setEvalPage(1);
+                                  setRankingPage(1);
+                                }}
+                                className="w-full h-8 px-2 rounded-md border border-zinc-800 bg-[#09090b] text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setOpenFilterMenu(null)}
+                              className="h-8 px-3 rounded-md bg-zinc-100 hover:bg-zinc-200 active:scale-[0.98] text-zinc-950 text-xs font-semibold transition-transform"
+                            >
+                              Concluir
+                            </button>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
 
-              {(sectorFilter || analystIdFilter || statusFilter !== "ALL") && (
+              {hasAnyActiveFilter && (
                 <button
                   type="button"
                   onClick={() => {
-                    setSectorFilter("");
+                    setSelectedSectors([]);
                     setAnalystIdFilter("");
+                    setSelectedDatePreset("ALL");
+                    setStartDate("");
+                    setEndDate("");
                     setStatusFilter("ALL");
+                    setEvalPage(1);
+                    setRankingPage(1);
+                    setOpenFilterMenu(null);
                   }}
-                  className="h-9 px-3 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs font-mono text-zinc-300"
+                  aria-label="Limpar todos os filtros"
+                  className="h-9 px-2.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/70 inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
                 >
-                  Limpar Filtros
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 4L12 12M12 4L4 12"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span>Limpar</span>
                 </button>
+              )}
+            </div>
+          </div>
+
+          {/* Faixa Editorial de Somatória (exibida somente quando 2+ setores estão combinados) */}
+          {selectedSectors.length >= 2 && (
+            <div className="px-4 py-2.5 rounded-lg border border-zinc-800/80 bg-[#0b0b0d] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-500">
+                  Somatória
+                </span>
+                {selectedSectors.map((secName, idx) => {
+                  const stats = sectorStatsByKey.get(secName.toLowerCase());
+                  return (
+                    <React.Fragment key={secName}>
+                      {idx > 0 && (
+                        <span
+                          className="text-zinc-600 font-mono"
+                          aria-hidden="true"
+                        >
+                          +
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-zinc-800 bg-[#121215] text-zinc-200 text-xs">
+                        <span>{secName}</span>
+                        {stats && (
+                          <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                            {stats.evaluationsCount}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => toggleSectorSelection(secName)}
+                          aria-label={`Remover ${secName} da somatória`}
+                          className="text-zinc-500 hover:text-zinc-100 transition-colors"
+                        >
+                          <svg
+                            width="10"
+                            height="10"
+                            viewBox="0 0 12 12"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M3 3L9 9M9 3L3 9"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        </button>
+                      </span>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+
+              {summary && (
+                <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-zinc-300">
+                  <span>{evaluatedCalls} avaliações</span>
+                  <span className="text-zinc-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-semibold text-zinc-100">
+                    {avgScore.toFixed(1)}% média
+                  </span>
+                </div>
               )}
             </div>
           )}
@@ -937,31 +1735,46 @@ export default function DashboardPage() {
 
                 {chartView === "sectors" && (
                   <div className="space-y-4 pt-1">
+                    <p className="text-[11px] font-mono text-zinc-500">
+                      Clique nos cartões abaixo para selecionar ou combinar 2 ou
+                      mais setores na somatória do Dashboard.
+                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {(summary.sectorAverages ?? []).map((sec, idx) => {
-                        const isSelected =
-                          sectorFilter.toLowerCase() ===
-                          sec.sector.toLowerCase();
+                        const isSelected = selectedSectors.some(
+                          (s) => s.toLowerCase() === sec.sector.toLowerCase()
+                        );
                         const avg = Number(sec.averageScore);
                         const appr = Number(sec.approvalRatePercentage);
                         return (
                           <button
                             key={sec.sector}
                             type="button"
-                            onClick={() =>
-                              setSectorFilter(isSelected ? "" : sec.sector)
-                            }
+                            onClick={() => toggleSectorSelection(sec.sector)}
                             className={`text-left p-4 rounded-xl border transition-all space-y-3 ${
                               isSelected
-                                ? "border-zinc-300 bg-zinc-900/80"
+                                ? "border-zinc-300 bg-zinc-900/80 ring-1 ring-zinc-600/50"
                                 : "border-zinc-800 bg-[#121215] hover:border-zinc-700"
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-zinc-100">
-                                {sec.sector}
+                              <span className="inline-flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 ${
+                                    isSelected
+                                      ? "bg-zinc-100 border-zinc-100 text-zinc-950"
+                                      : "border-zinc-700 bg-[#09090b]"
+                                  }`}
+                                >
+                                  {isSelected && (
+                                    <Check className="h-3 w-3 stroke-[3]" />
+                                  )}
+                                </span>
+                                <span className="text-xs font-semibold text-zinc-100 truncate">
+                                  {sec.sector}
+                                </span>
                               </span>
-                              <span className="text-[11px] font-mono text-zinc-400">
+                              <span className="text-[11px] font-mono text-zinc-400 shrink-0">
                                 {sec.evaluationsCount} aval.
                               </span>
                             </div>
